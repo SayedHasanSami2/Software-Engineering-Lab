@@ -1,12 +1,28 @@
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import Landing from "./pages/Landing";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import CitizenDashboard from "./pages/CitizenDashboard";
 
 function App() {
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center">
-      <h1 className="text-5xl font-bold text-white">
-        VoiceDesk BD
-      </h1>
-    </div>
-  )
+    <BrowserRouter>
+      <Routes>
+
+        <Route path="/" element={<Landing />} />
+
+        <Route path="/login" element={<Login />} />
+
+        <Route path="/register" element={<Register />} />
+
+        <Route
+          path="/citizen-dashboard"
+          element={<CitizenDashboard />}
+        />
+
+      </Routes>
+    </BrowserRouter>
+  );
 }
 
-export default App
+export default App;
