@@ -43,4 +43,6 @@ Desktop.ini
 
 # Temporary files
 tmp/
-temp/
+temp/uploads/
+uploads/
+frontend/

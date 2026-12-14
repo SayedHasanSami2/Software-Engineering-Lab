@@ -1,0 +1,81 @@
+const fs = require("fs");
+
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+const PROMPT = `You are a Bengali (Bangla) speech transcriber for a civic complaint app in Bangladesh.
+
+Rules:
+- The audio may be in ANY regional Bengali dialect (Sylheti, Chittagonian, Rajshahi, Noakhailla, Barisal, etc.) or standard Bangla.
+- Transcribe into STANDARD written Bangla (বাংলা) — normalize dialect words into proper Bangla.
+- Also extract complaint fields from what was said.
+- Respond ONLY with a JSON object, no markdown, no explanation:
+{"transcript": "standard Bangla transcript", "category": "roads|water|drainage|electricity|sanitation|other", "location_text": "short area or landmark, or null", "severity": "low|medium|high|critical"}`;
+
+const transcribe = async (req, res) => {
+    if (!req.file) {
+        return res.status(400).json({ success: false, message: "No audio file uploaded (field name: audio)" });
+    }
+    if (!GEMINI_API_KEY) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(503).json({ success: false, message: "Voice service is not configured (GEMINI_API_KEY missing)" });
+    }
+
+    try {
+        const audioBase64 = fs.readFileSync(req.file.path).toString("base64");
+        fs.unlink(req.file.path, () => {});
+
+        const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [
+                            { text: PROMPT },
+                            { inline_data: { mime_type: req.file.mimetype, data: audioBase64 } },
+                        ],
+                    }],
+                    generationConfig: { response_mime_type: "application/json" },
+                }),
+            }
+        );
+
+        if (!response.ok) {
+            const errText = await response.text();
+            console.error("Gemini API error:", response.status, errText.slice(0, 500));
+            return res.status(502).json({ success: false, message: "Voice service error, please try again" });
+        }
+
+        const json = await response.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) {
+            return res.status(502).json({ success: false, message: "Voice service returned empty result" });
+        }
+
+        let data;
+        try {
+            data = JSON.parse(text);
+        } catch {
+            return res.status(502).json({ success: false, message: "Could not parse voice result" });
+        }
+
+        res.json({
+            success: true,
+            data: {
+                transcript: data.transcript || "",
+                category: ["roads", "water", "drainage", "electricity", "sanitation", "other"].includes(data.category)
+                    ? data.category : "other",
+                location_text: data.location_text || null,
+                severity: ["low", "medium", "high", "critical"].includes(data.severity)
+                    ? data.severity : "medium",
+            },
+        });
+    } catch (error) {
+        console.error("Transcribe failed:", error);
+        res.status(500).json({ success: false, message: "Transcription failed" });
+    }
+};
+
+module.exports = { transcribe };
