@@ -1,0 +1,270 @@
+const db = require("../config/db");
+
+const STATUSES = [
+    "submitted", "ai_analysis", "under_review", "assigned",
+    "received", "in_progress", "resolved", "confirmed", "reopened",
+];
+
+const generateReference = async () => {
+    const year = new Date().getFullYear();
+    const result = await db.query(
+        `SELECT COUNT(*)::int AS count FROM complaints WHERE reference_code LIKE $1`,
+        [`VD-${year}-%`]
+    );
+    const seq = String(result.rows[0].count + 1).padStart(4, "0");
+    return `VD-${year}-${seq}`;
+};
+
+// POST /api/complaints — citizen or operator submits a complaint
+const createComplaint = async (req, res) => {
+    try {
+        const { description, category, location_text, latitude, longitude, transcript, audio_file_path, citizen_id } = req.body;
+
+        if (!description || description.trim().length < 5) {
+            return res.status(400).json({ success: false, message: "Description is required (min 5 characters)" });
+        }
+
+        // Operators can file on behalf of a citizen; citizens always file as themselves
+        const targetCitizenId = req.user.role_name === "Operator" && citizen_id
+            ? citizen_id
+            : req.user.user_id;
+
+        const reference_code = await generateReference();
+
+        const result = await db.query(
+            `INSERT INTO complaints
+                (reference_code, citizen_id, operator_id, category, description, transcript,
+                 location_text, latitude, longitude, audio_file_path, status)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'submitted')
+             RETURNING *`,
+            [
+                reference_code, targetCitizenId,
+                req.user.role_name === "Operator" ? req.user.user_id : null,
+                category || null, description.trim(), transcript || null,
+                location_text || null, latitude || null, longitude || null,
+                audio_file_path || null,
+            ]
+        );
+
+        const complaint = result.rows[0];
+
+        await db.query(
+            `INSERT INTO complaint_status_history (complaint_id, status, changed_by, note)
+             VALUES ($1, 'submitted', $2, 'Complaint submitted')`,
+            [complaint.complaint_id, req.user.user_id]
+        );
+
+        await db.query(
+            `INSERT INTO audit_logs (user_id, action, entity_type, entity_id)
+             VALUES ($1, 'COMPLAINT_SUBMIT', 'complaint', $2)`,
+            [req.user.user_id, complaint.complaint_id]
+        );
+
+        res.status(201).json({ success: true, data: complaint });
+    } catch (error) {
+        console.error("Create complaint failed:", error);
+        res.status(500).json({ success: false, message: "Failed to submit complaint" });
+    }
+};
+
+// GET /api/complaints — citizens see own; officers see their department's; admin sees all
+const listComplaints = async (req, res) => {
+    try {
+        let where = "";
+        const params = [];
+
+        if (req.user.role_name === "Citizen") {
+            params.push(req.user.user_id);
+            where = `WHERE c.citizen_id = $${params.length}`;
+        } else if (req.user.role_name === "Department Officer") {
+            params.push(req.user.department_id);
+            where = `WHERE c.department_id = $${params.length}`;
+        }
+
+        const result = await db.query(
+            `SELECT c.*, d.name AS department_name, u.full_name AS citizen_name
+             FROM complaints c
+             LEFT JOIN departments d ON d.department_id = c.department_id
+             LEFT JOIN users u ON u.user_id = c.citizen_id
+             ${where}
+             ORDER BY c.created_at DESC
+             LIMIT 200`,
+            params
+        );
+
+        res.json({ success: true, data: result.rows });
+    } catch (error) {
+        console.error("List complaints failed:", error);
+        res.status(500).json({ success: false, message: "Failed to fetch complaints" });
+    }
+};
+
+// GET /api/complaints/:id — owner, assigned department, operator or admin
+const getComplaint = async (req, res) => {
+    try {
+        const result = await db.query(
+            `SELECT c.*, d.name AS department_name, u.full_name AS citizen_name,
+                    cu.full_name AS officer_name
+             FROM complaints c
+             LEFT JOIN departments d ON d.department_id = c.department_id
+             LEFT JOIN users u ON u.user_id = c.citizen_id
+             LEFT JOIN users cu ON cu.user_id = c.assigned_officer_id
+             WHERE c.complaint_id = $1`,
+            [req.params.id]
+        );
+
+        const complaint = result.rows[0];
+        if (!complaint) {
+            return res.status(404).json({ success: false, message: "Complaint not found" });
+        }
+
+        const isOwner = complaint.citizen_id === req.user.user_id;
+        const isDept = req.user.role_name === "Department Officer" && complaint.department_id === req.user.department_id;
+        const isStaff = ["Operator", "Administrator"].includes(req.user.role_name);
+
+        if (!isOwner && !isDept && !isStaff) {
+            return res.status(403).json({ success: false, message: "Forbidden" });
+        }
+
+        const history = await db.query(
+            `SELECT h.*, u.full_name AS changed_by_name
+             FROM complaint_status_history h
+             LEFT JOIN users u ON u.user_id = h.changed_by
+             WHERE h.complaint_id = $1 ORDER BY h.created_at`,
+            [req.params.id]
+        );
+
+        const evidence = await db.query(
+            `SELECT e.*, u.full_name AS uploaded_by_name
+             FROM complaint_evidence e
+             LEFT JOIN users u ON u.user_id = e.uploaded_by
+             WHERE e.complaint_id = $1 ORDER BY e.uploaded_at`,
+            [req.params.id]
+        );
+
+        res.json({ success: true, data: { ...complaint, history: history.rows, evidence: evidence.rows } });
+    } catch (error) {
+        console.error("Get complaint failed:", error);
+        res.status(500).json({ success: false, message: "Failed to fetch complaint" });
+    }
+};
+
+// PATCH /api/complaints/:id/status — officer (own dept), admin, or citizen confirm/reopen
+const updateStatus = async (req, res) => {
+    try {
+        const { status, note } = req.body;
+
+        if (!STATUSES.includes(status)) {
+            return res.status(400).json({ success: false, message: `Invalid status. Allowed: ${STATUSES.join(", ")}` });
+        }
+
+        const existing = await db.query("SELECT * FROM complaints WHERE complaint_id = $1", [req.params.id]);
+        const complaint = existing.rows[0];
+        if (!complaint) {
+            return res.status(404).json({ success: false, message: "Complaint not found" });
+        }
+
+        const isCitizen = req.user.role_name === "Citizen";
+        const citizenActions = isCitizen && ["confirmed", "reopened"].includes(status) && complaint.citizen_id === req.user.user_id;
+        const isOfficer = req.user.role_name === "Department Officer" && complaint.department_id === req.user.department_id;
+        const isAdmin = req.user.role_name === "Administrator";
+
+        if (!citizenActions && !isOfficer && !isAdmin) {
+            return res.status(403).json({ success: false, message: "You cannot change this complaint's status" });
+        }
+
+        // Officers must assign the complaint to their department first (or admin can)
+        if ((isOfficer || isAdmin) && !complaint.department_id && status !== "under_review") {
+            return res.status(400).json({ success: false, message: "Complaint has no department assigned yet" });
+        }
+
+        await db.query("UPDATE complaints SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE complaint_id = $2", [status, req.params.id]);
+
+        await db.query(
+            `INSERT INTO complaint_status_history (complaint_id, status, changed_by, note)
+             VALUES ($1, $2, $3, $4)`,
+            [req.params.id, status, req.user.user_id, note || null]
+        );
+
+        await db.query(
+            `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
+             VALUES ($1, 'STATUS_UPDATE', 'complaint', $2, $3)`,
+            [req.user.user_id, req.params.id, JSON.stringify({ from: complaint.status, to: status })]
+        );
+
+        res.json({ success: true, message: `Status updated to ${status}` });
+    } catch (error) {
+        console.error("Update status failed:", error);
+        res.status(500).json({ success: false, message: "Failed to update status" });
+    }
+};
+
+// PATCH /api/complaints/:id/assign — admin/officer assigns department + officer
+const assignComplaint = async (req, res) => {
+    try {
+        const { department_id, officer_id } = req.body;
+
+        if (!["Administrator", "Department Officer", "Operator"].includes(req.user.role_name)) {
+            return res.status(403).json({ success: false, message: "Forbidden" });
+        }
+        if (!department_id) {
+            return res.status(400).json({ success: false, message: "department_id is required" });
+        }
+
+        const result = await db.query(
+            `UPDATE complaints
+             SET department_id = $1,
+                 assigned_officer_id = COALESCE($2, assigned_officer_id),
+                 status = CASE WHEN status IN ('submitted','ai_analysis','under_review') THEN 'assigned' ELSE status END,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE complaint_id = $3
+             RETURNING *`,
+            [department_id, officer_id || null, req.params.id]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({ success: false, message: "Complaint not found" });
+        }
+
+        res.json({ success: true, data: result.rows[0] });
+    } catch (error) {
+        console.error("Assign complaint failed:", error);
+        res.status(500).json({ success: false, message: "Failed to assign complaint" });
+    }
+};
+
+// POST /api/complaints/:id/evidence — officer/admin/operator uploads resolution proof
+const uploadEvidence = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ success: false, message: "No file uploaded (field name: file)" });
+        }
+        if (!["Administrator", "Department Officer", "Operator"].includes(req.user.role_name)) {
+            return res.status(403).json({ success: false, message: "Forbidden" });
+        }
+
+        const complaint = await db.query(
+            "SELECT complaint_id, department_id FROM complaints WHERE complaint_id = $1",
+            [req.params.id]
+        );
+        if (complaint.rows.length === 0) {
+            return res.status(404).json({ success: false, message: "Complaint not found" });
+        }
+        if (req.user.role_name === "Department Officer" && complaint.rows[0].department_id !== req.user.department_id) {
+            return res.status(403).json({ success: false, message: "Not your department's complaint" });
+        }
+
+        const result = await db.query(
+            `INSERT INTO complaint_evidence (complaint_id, file_path, file_type, caption, uploaded_by)
+             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+            [`/uploads/${req.file.filename}`, req.file.mimetype, req.body.caption || null, req.user.user_id]
+        );
+
+        res.status(201).json({ success: true, data: result.rows[0] });
+    } catch (error) {
+        console.error("Upload evidence failed:", error);
+        res.status(500).json({ success: false, message: "Failed to upload evidence" });
+    }
+};
+
+module.exports = { createComplaint, listComplaints, getComplaint, updateStatus, assignComplaint, uploadEvidence };

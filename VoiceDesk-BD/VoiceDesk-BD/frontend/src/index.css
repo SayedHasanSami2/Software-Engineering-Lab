@@ -1,0 +1,32 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&family=Hind+Siliguri:wght@400;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  /* VoiceDesk BD — Deep Teal + Amber */
+  --color-primary: #0f6b5f;
+  --color-deep: #0a2f2b;
+  --color-accent: #f2a93b;
+  --color-canvas: #f5f8f7;
+  --color-surface: #ffffff;
+  --color-ink: #0d2421;
+  --color-muted: #5a6f6b;
+  --color-line: #dde7e4;
+  --color-soft: #e5f1ee;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-ai: #7c3aed;
+
+  --font-sans: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink font-sans;
+  }
+  input,
+  select,
+  textarea {
+    border-color: var(--color-line);
+  }
+}

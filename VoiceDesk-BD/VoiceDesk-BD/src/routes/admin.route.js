@@ -1,0 +1,31 @@
+const express = require("express");
+const { authenticate, authorize } = require("../middleware/auth");
+const {
+    getStats, listUsers, createUser, toggleUser,
+    listDepartmentsAdmin, createDepartment, updateDepartment,
+    listRules, createRule, updateRule, deleteRule,
+    listAuditLogs,
+} = require("../controllers/admin.controller");
+
+const router = express.Router();
+
+router.use(authenticate, authorize("Administrator"));
+
+router.get("/stats", getStats);
+
+router.get("/users", listUsers);
+router.post("/users", createUser);
+router.patch("/users/:id", toggleUser);
+
+router.get("/departments", listDepartmentsAdmin);
+router.post("/departments", createDepartment);
+router.patch("/departments/:id", updateDepartment);
+
+router.get("/routing-rules", listRules);
+router.post("/routing-rules", createRule);
+router.patch("/routing-rules/:id", updateRule);
+router.delete("/routing-rules/:id", deleteRule);
+
+router.get("/audit-logs", listAuditLogs);
+
+module.exports = router;
