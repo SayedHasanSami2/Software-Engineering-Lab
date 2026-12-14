@@ -68,13 +68,13 @@ export default function Home() {
             </div>
             <form onSubmit={doTrack} className="flex gap-2 max-w-md">
               <input
-                className="flex-1 rounded-lg px-4 py-2.5 text-ink"
+                className="flex-1 rounded-lg px-4 py-2.5 bg-white text-ink placeholder:text-slate-400 border border-line"
                 placeholder="Complaint no. e.g. VD-2026-0001"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 aria-label="Complaint number"
               />
-              <button className="px-4 py-2.5 rounded-lg bg-white/10 border border-white/30 font-semibold hover:bg-white/20">
+              <button className="px-5 py-2.5 rounded-lg bg-accent text-[#2b1a00] font-bold hover:brightness-95">
                 Track
               </button>
             </form>

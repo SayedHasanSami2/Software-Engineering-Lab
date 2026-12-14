@@ -7,7 +7,7 @@ const input = 'w-full rounded-lg px-4 py-2.5 text-ink'
 
 export default function StaffLogin() {
   const [role, setRole] = useState('Operator')
-  const [phone, setPhone] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -18,7 +18,7 @@ export default function StaffLogin() {
     setError('')
     setLoading(true)
     try {
-      const res = await api.post('/auth/login', { phone, password })
+      const res = await api.post('/auth/login', { identifier, password })
       if (!STAFF_ROLES.includes(res.data.user.role_name)) {
         setError('This account is a citizen account. Use citizen sign in.')
         return
@@ -52,7 +52,7 @@ export default function StaffLogin() {
           ))}
         </div>
         <form onSubmit={submit} className="grid gap-3 mt-4">
-          <input className={input} placeholder="Phone number" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+          <input className={input} placeholder="Email or phone number" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
           <input className={input} placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           {error && <p className="text-danger text-sm" role="alert">{error}</p>}
           <button disabled={loading} className="w-full rounded-lg bg-primary text-white py-2.5 font-bold hover:bg-deep disabled:opacity-50">

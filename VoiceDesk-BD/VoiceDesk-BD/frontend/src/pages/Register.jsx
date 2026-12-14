@@ -5,7 +5,7 @@ import api from '../api'
 const input = 'w-full rounded-lg px-4 py-2.5 text-ink'
 
 export default function Register() {
-  const [form, setForm] = useState({ full_name: '', phone: '', password: '', address: '' })
+  const [form, setForm] = useState({ full_name: '', phone: '', email: '', password: '', address: '' })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -15,6 +15,10 @@ export default function Register() {
   const submit = async (e) => {
     e.preventDefault()
     setError('')
+    if (!form.full_name || !form.password || (!form.phone && !form.email)) {
+      setError('Enter your name, password and email or phone number.')
+      return
+    }
     if (form.password.length < 6) {
       setError('Password must be at least 6 characters.')
       return
@@ -38,7 +42,8 @@ export default function Register() {
         <h2 className="text-xl font-bold mt-4">Create citizen account</h2>
         <form onSubmit={submit} className="grid gap-3 mt-4">
           <input className={input} placeholder="Full name" value={form.full_name} onChange={set('full_name')} required />
-          <input className={input} placeholder="Phone number" type="tel" value={form.phone} onChange={set('phone')} required />
+          <input className={input} placeholder="Email address" type="email" value={form.email} onChange={set('email')} />
+          <input className={input} placeholder="Phone number (optional)" type="tel" value={form.phone} onChange={set('phone')} />
           <input className={input} placeholder="Address (optional)" value={form.address} onChange={set('address')} />
           <input className={input} placeholder="Password (min 6 characters)" type="password" value={form.password} onChange={set('password')} required />
           {error && <p className="text-danger text-sm" role="alert">{error}</p>}

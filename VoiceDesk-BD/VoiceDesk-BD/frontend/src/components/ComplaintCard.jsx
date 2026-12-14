@@ -126,7 +126,9 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
         <div className="mt-4 pt-4 border-t border-line space-y-4">
           <p className="text-xs text-muted">
             Citizen: {detail.citizen_name || '—'} · Filed {new Date(detail.created_at).toLocaleString()}
-            {detail.transcript && <><br />Voice transcript: {detail.transcript}</>}
+            {detail.transcript && detail.transcript.trim() !== (detail.description || '').trim() && (
+              <><br />Voice transcript: {detail.transcript}</>
+            )}
           </p>
 
           {detail.history?.length > 0 && (

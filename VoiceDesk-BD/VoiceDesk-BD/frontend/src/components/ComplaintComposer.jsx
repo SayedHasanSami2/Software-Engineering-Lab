@@ -6,14 +6,16 @@ const input = 'w-full border border-line rounded-lg px-4 py-2.5 text-ink bg-surf
 
 export default function ComplaintComposer({ user, onSubmitted }) {
   const [text, setText] = useState('')
-  const [draft, setDraft] = useState(null) // { text, category, location_text, latitude, longitude }
+  const [draft, setDraft] = useState(null) // { text, category, location_text, latitude, longitude, severity }
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [recording, setRecording] = useState(false)
   const [citizenId, setCitizenId] = useState('')
+
   const recognitionRef = useRef(null)
   const heardRef = useRef('')
+  const baseTextRef = useRef('')
 
   const toggleVoice = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
@@ -30,9 +32,11 @@ export default function ComplaintComposer({ user, onSubmitted }) {
     recognition.lang = 'bn-BD'
     recognition.interimResults = true
     recognition.onresult = (event) => {
+      // event.results is cumulative for this session — replace, don't append
       const heard = Array.from(event.results).map((r) => r[0].transcript).join(' ')
       heardRef.current = heard
-      setText((t) => (t ? `${t.replace(/\s+$/, '')} ${heard}` : heard))
+      const base = baseTextRef.current.trimEnd()
+      setText(base ? `${base} ${heard}` : heard)
     }
     recognition.onerror = (e) => {
       setError(
@@ -43,6 +47,8 @@ export default function ComplaintComposer({ user, onSubmitted }) {
     }
     recognition.onend = () => setRecording(false)
     recognitionRef.current = recognition
+    baseTextRef.current = text
+    heardRef.current = ''
     setRecording(true)
     recognition.start()
   }
@@ -65,7 +71,14 @@ export default function ComplaintComposer({ user, onSubmitted }) {
       return
     }
     setError('')
-    setDraft({ text: text.trim(), category: 'roads', location_text: '', latitude: null, longitude: null })
+    setDraft({
+      text: text.trim(),
+      category: 'roads',
+      location_text: '',
+      latitude: null,
+      longitude: null,
+      severity: 'medium',
+    })
   }
 
   const submit = async (e) => {
@@ -78,6 +91,7 @@ export default function ComplaintComposer({ user, onSubmitted }) {
         description: draft.text,
         category: draft.category,
         location_text: draft.location_text || null,
+        severity: draft.severity,
       }
       if (draft.latitude != null) {
         payload.latitude = draft.latitude
@@ -130,6 +144,15 @@ export default function ComplaintComposer({ user, onSubmitted }) {
               onChange={(e) => setDraft({ ...draft, location_text: e.target.value })}
             />
           </div>
+          <select
+            className={input}
+            value={draft.severity}
+            onChange={(e) => setDraft({ ...draft, severity: e.target.value })}
+          >
+            {['low', 'medium', 'high', 'critical'].map((s) => (
+              <option key={s} value={s}>Severity: {s}</option>
+            ))}
+          </select>
           <div className="flex items-center gap-3">
             <button type="button" onClick={useMyLocation} className="text-primary font-bold text-sm hover:underline">
               Use my location
