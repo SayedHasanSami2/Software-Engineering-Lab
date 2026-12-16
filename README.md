@@ -1,56 +1,17 @@
-# Software-Engineering-Lab
-VoiceDesk BD
+# VoiceDesk BD frontend
 
-VoiceDesk BD is an AI-powered civic complaint management system that helps citizens report public problems through voice or text. The system aims to make complaint submission easier and improve communication between citizens and relevant authorities.
+The frontend is a React application built with Vite and Tailwind CSS. Its API is
+provided by the separately deployed VoiceDesk backend.
 
-Features
+## Setup
 
-Citizen registration and login
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` if you need to override the deployed API URL.
+3. Start the development server with `npm run dev`.
 
-Voice and text-based complaint submission
+The default API base is `https://voice-desk-bd.onrender.com/api`. Override it
+with `VITE_API_BASE_URL`; endpoint paths in the frontend are relative to that
+base and must not include another `/api` prefix.
 
-AI-powered complaint analysis and categorization
-
-Location-based complaint reporting
-
-Complaint status tracking
-
-Citizen dashboard
-
-Technology Stack
-
-Frontend:
-
-React.js
-
-Vite
-
-Tailwind CSS
-
-React Router
-
-Lucide React
-
-Backend: To be integrated.
-
-Database: To be integrated.
-
-Project Setup
-
-Clone the repository:
-
-git clone YOUR_REPOSITORY_URL
-
-Navigate to the project folder:
-
-cd voicedesk-frontend
-
-Install dependencies:
-
-npm install
-
-Start the development server:
-
-npm run dev
-
-Open http://localhost:5173/ in your browser.
+Run `npm run build` to create a production build and `npm run lint` to check the
+frontend source.
