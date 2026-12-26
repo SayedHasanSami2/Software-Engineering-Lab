@@ -1,4 +1,6 @@
 const fs = require("fs");
+const db = require("../config/db");
+const aiConfig = require("../config/ai.config");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -78,4 +80,57 @@ const transcribe = async (req, res) => {
     }
 };
 
-module.exports = { transcribe };
+// POST /api/ai/analyze — AI processing endpoint (SKELETON: returns a mock response).
+//
+// Request body (either form):
+//   { "complaint_id": 123 }                                   — loads the complaint from DB
+//   { "description": "...", "transcript": "...",              — raw fields, no DB read
+//     "location_text": "...", "category": "roads", "severity": "high" }
+//
+// Response contract (see docs/API.md):
+//   data: { categoryId, departmentId, severity, urgencyScore, locationAddress,
+//           confidence, needsHumanReview, reason, routing }
+//   routing = "auto_assign" when confidence >= AUTO_ASSIGN_MIN_CONFIDENCE,
+//             otherwise "human_review".
+const analyzeComplaint = async (req, res) => {
+    try {
+        let source = req.body || {};
+
+        if (source.complaint_id) {
+            const result = await db.query(
+                `SELECT complaint_id, category, description, transcript,
+                        location_text, severity, department_id
+                 FROM complaints WHERE complaint_id = $1`,
+                [source.complaint_id]
+            );
+            if (result.rows.length === 0) {
+                return res.status(404).json({ success: false, message: "Complaint not found" });
+            }
+            source = result.rows[0];
+        }
+
+        const confidence = aiConfig.MOCK_CONFIDENCE;
+        const needsHumanReview = confidence < aiConfig.AUTO_ASSIGN_MIN_CONFIDENCE;
+
+        res.json({
+            success: true,
+            mock: true, // clearly marks this as a placeholder — real AI logic not implemented
+            data: {
+                categoryId: source.category || "other",
+                departmentId: source.department_id || null,
+                severity: source.severity || "medium",
+                urgencyScore: aiConfig.MOCK_URGENCY_SCORE,
+                locationAddress: source.location_text || null,
+                confidence,
+                needsHumanReview,
+                reason: "Mock analysis — AI logic not implemented yet",
+                routing: needsHumanReview ? "human_review" : "auto_assign",
+            },
+        });
+    } catch (error) {
+        console.error("Analyze complaint failed:", error);
+        res.status(500).json({ success: false, message: "Analysis failed" });
+    }
+};
+
+module.exports = { transcribe, analyzeComplaint };
