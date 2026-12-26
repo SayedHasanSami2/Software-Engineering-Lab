@@ -1,6 +1,7 @@
 const fs = require("fs");
 const db = require("../config/db");
 const aiConfig = require("../config/ai.config");
+const { recommendDepartment } = require("../lib/departmentRecommender");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -109,22 +110,34 @@ const analyzeComplaint = async (req, res) => {
             source = result.rows[0];
         }
 
-        const confidence = aiConfig.MOCK_CONFIDENCE;
+        // Department recommendation — real retrieval over the editable knowledge base.
+        // severity/urgencyScore/locationAddress remain passthrough placeholders until the
+        // LLM module lands; they are echoes of the input, not AI output.
+        const recommendation = recommendDepartment({
+            text: [source.description, source.transcript, source.location_text]
+                .filter(Boolean).join(" "),
+            category: source.category || null,
+        });
+
+        const confidence = recommendation.confidence;
         const needsHumanReview = confidence < aiConfig.AUTO_ASSIGN_MIN_CONFIDENCE;
 
         res.json({
             success: true,
-            mock: true, // clearly marks this as a placeholder — real AI logic not implemented
+            mock: false,
+            engine: "knowledge-base",
             data: {
                 categoryId: source.category || "other",
-                departmentId: source.department_id || null,
+                departmentId: recommendation.departmentId ?? source.department_id ?? null,
+                departmentName: recommendation.departmentName || null,
                 severity: source.severity || "medium",
                 urgencyScore: aiConfig.MOCK_URGENCY_SCORE,
                 locationAddress: source.location_text || null,
                 confidence,
                 needsHumanReview,
-                reason: "Mock analysis — AI logic not implemented yet",
+                reason: recommendation.reason,
                 routing: needsHumanReview ? "human_review" : "auto_assign",
+                scores: recommendation.scores,
             },
         });
     } catch (error) {
