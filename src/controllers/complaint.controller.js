@@ -1,6 +1,7 @@
 const db = require("../config/db");
 const { normalizeStatus, canTransition } = require("../lib/workflow");
 const { suggestDuplicates } = require("../services/duplicate.service");
+const { analyzeAndRoute } = require("../services/aiPipeline.service");
 
 const STATUSES = [
     "submitted", "ai_analysis", "under_review", "assigned",
@@ -80,6 +81,13 @@ const createComplaint = async (req, res) => {
             await suggestDuplicates(complaint);
         } catch (dupErr) {
             console.error("Duplicate suggestion failed:", dupErr);
+        }
+
+        // Run AI analysis + routing (non-fatal — failure lands in human review)
+        try {
+            await analyzeAndRoute(complaint.complaint_id);
+        } catch (aiErr) {
+            console.error("Auto AI pipeline failed:", aiErr);
         }
 
         res.status(201).json({ success: true, data: complaint });

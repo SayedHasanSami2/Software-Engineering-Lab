@@ -42,8 +42,12 @@ const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
 
 // input: { urgencyScore?, severity?, text? } — text = description + transcript
 const computeUrgency = ({ urgencyScore, severity, text } = {}) => {
-    const aiScore = Number(urgencyScore);
-    if (Number.isFinite(aiScore)) return clamp(aiScore);
+    // Only a real AI score overrides the heuristic — null/undefined/"" must not
+    // be coerced to 0 (Number(null) === 0 is finite!)
+    if (urgencyScore !== null && urgencyScore !== undefined && urgencyScore !== "") {
+        const aiScore = Number(urgencyScore);
+        if (Number.isFinite(aiScore)) return clamp(aiScore);
+    }
 
     let score = SEVERITY_BASE[String(severity || "").toLowerCase()] ?? SEVERITY_BASE.medium;
     if (hasAny(text, HAZARD_KEYWORDS)) score += 25;

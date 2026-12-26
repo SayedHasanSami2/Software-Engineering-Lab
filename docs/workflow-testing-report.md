@@ -42,6 +42,37 @@ issue was found and fixed (see note below).
   (`from_status`/`to_status`) and `audit_logs` inside the same transaction —
   verified via history reads in earlier manual checks.
 
+## Submission flow E2E (post-merge mock removal)
+
+Run: `node scripts/e2e-submission-flow-test.js` — **10/10 PASS**
+
+| # | Case | Expected | Actual | Result |
+|---|------|----------|--------|--------|
+| A1 | Citizen submits complaint (edited transcript) | 201 | 201, id=57 | PASS |
+| A2 | Auto AI analysis persisted on submit | ai_analysis row, all contract fields | cat/severity/urgency/confidence/location/review present | PASS |
+| A3 | Routed by confidence threshold | under_review (conf<0.85) | under_review, conf=0.62 | PASS |
+| B1 | `/api/ai/analyze` urgencyScore | computed, not mock 0.4 | 100 (severity+keywords) | PASS |
+| C1 | Reviewer assigns dept | 200 | 200 | PASS |
+| C2 | → in_progress → resolved → confirmed | all 200, final=confirmed | 200/200/200, confirmed | PASS |
+| D1 | Operator on-behalf (citizen_id) | both ids recorded | operator_id=8, citizen_id=15 | PASS |
+| D2 | On-behalf auto-processed | ai_analysis exists | conf=0.33, under_review | PASS |
+| E1 | AI failure → human review | aiFailed, under_review, needs_review | all true | PASS |
+| F1 | `/ai/transcribe` no audio | 400 | 400 | PASS |
+
+### Mock removal in this pass
+- `urgencyScore` in `/api/ai/analyze`: `MOCK_URGENCY_SCORE` → `computeUrgency()` real
+- `MOCK_CONFIDENCE`/`MOCK_URGENCY_SCORE` config deleted
+- Complaint submit now auto-runs `analyzeAndRoute` (non-fatal)
+- Frontend `VITE_VOICE_MOCK`/`MOCK_VOICE_RESULT` removed — real `/ai/transcribe` only
+
+### Bugs found & fixed (my modules)
+- **urgency=0 persisted**: `computeUrgency({urgencyScore:null})` — `Number(null)===0` is finite, so null was treated as AI score 0. Fixed + regression test.
+
+### Blocked (not code bugs)
+- **Bengali voice STT**: `GEMINI_API_KEY` is empty in `.env` → `/api/ai/transcribe` returns 503. Endpoint contract verified (400 without audio); real transcription needs the key. A Bengali test clip was generated locally via edge-tts (`bn-BD-NabanitaNeural`) for verification once the key is set.
+- `severity`/`locationAddress` in analyze are passthrough echoes — awaiting teammate's LLM module (M6).
+- `assigned_officer_id` never set by any code path (M7).
+
 ## Not tested
 
 - **Real LLM/STT providers** — teammate-owned module; only the injectable

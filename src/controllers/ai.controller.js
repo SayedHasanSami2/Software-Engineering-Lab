@@ -3,6 +3,7 @@ const db = require("../config/db");
 const aiConfig = require("../config/ai.config");
 const { recommendDepartment } = require("../lib/departmentRecommender");
 const { analyzeAndRoute } = require("../services/aiPipeline.service");
+const { computeUrgency } = require("../services/urgency.service");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -82,7 +83,8 @@ const transcribe = async (req, res) => {
     }
 };
 
-// POST /api/ai/analyze — AI processing endpoint (SKELETON: returns a mock response).
+// POST /api/ai/analyze — stateless AI suggestion (department KB engine).
+// For the persisted analyze+route pipeline use POST /api/ai/process/:complaint_id.
 //
 // Request body (either form):
 //   { "complaint_id": 123 }                                   — loads the complaint from DB
@@ -112,11 +114,12 @@ const analyzeComplaint = async (req, res) => {
         }
 
         // Department recommendation — real retrieval over the editable knowledge base.
-        // severity/urgencyScore/locationAddress remain passthrough placeholders until the
-        // LLM module lands; they are echoes of the input, not AI output.
+        // severity/locationAddress remain passthrough echoes until the LLM module lands;
+        // urgencyScore is computed by the urgency service (severity + keyword signals).
+        const text = [source.description, source.transcript, source.location_text]
+            .filter(Boolean).join(" ");
         const recommendation = recommendDepartment({
-            text: [source.description, source.transcript, source.location_text]
-                .filter(Boolean).join(" "),
+            text,
             category: source.category || null,
         });
 
@@ -132,7 +135,7 @@ const analyzeComplaint = async (req, res) => {
                 departmentId: recommendation.departmentId ?? source.department_id ?? null,
                 departmentName: recommendation.departmentName || null,
                 severity: source.severity || "medium",
-                urgencyScore: aiConfig.MOCK_URGENCY_SCORE,
+                urgencyScore: computeUrgency({ severity: source.severity, text }),
                 locationAddress: source.location_text || null,
                 confidence,
                 needsHumanReview,

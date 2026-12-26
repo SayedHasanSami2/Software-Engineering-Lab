@@ -8,6 +8,13 @@ test("uses AI urgencyScore when present", () => {
     assert.equal(computeUrgency({ urgencyScore: "42", severity: "high" }), 42);
 });
 
+test("null/undefined/empty urgencyScore falls back to heuristic (not 0)", () => {
+    // Regression: Number(null) === 0 is finite — must not be treated as AI score
+    assert.equal(computeUrgency({ urgencyScore: null, severity: "high", text: "road" }), 70);
+    assert.equal(computeUrgency({ urgencyScore: undefined, severity: "low", text: "road" }), 20);
+    assert.equal(computeUrgency({ urgencyScore: "", severity: "medium", text: "road" }), 45);
+});
+
 test("clamps AI score to 0-100", () => {
     assert.equal(computeUrgency({ urgencyScore: 140 }), 100);
     assert.equal(computeUrgency({ urgencyScore: -5 }), 0);

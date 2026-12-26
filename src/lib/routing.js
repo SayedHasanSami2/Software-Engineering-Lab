@@ -1,6 +1,6 @@
 const aiConfig = require("../config/ai.config");
 
-// Agreed AI analysis format (mock until the AI module lands):
+// Agreed AI analysis format:
 //   { categoryId, departmentId, severity, urgencyScore, locationAddress,
 //     confidence (0-1), needsHumanReview, reason, ... }
 //
