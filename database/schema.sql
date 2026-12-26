@@ -44,7 +44,9 @@ DO $$ BEGIN
         'in_progress',
         'resolved',
         'confirmed',
-        'reopened'
+        'reopened',
+        'rejected',
+        'duplicate'
     );
 EXCEPTION
     WHEN duplicate_object THEN NULL;
@@ -78,10 +80,11 @@ CREATE TABLE IF NOT EXISTS complaints (
 CREATE TABLE IF NOT EXISTS complaint_status_history (
     history_id      SERIAL PRIMARY KEY,
     complaint_id    INTEGER NOT NULL REFERENCES complaints(complaint_id) ON DELETE CASCADE,
-    status          complaint_status NOT NULL,
+    from_status     complaint_status,
+    to_status       complaint_status NOT NULL,
     changed_by      INTEGER REFERENCES users(user_id),
     note            TEXT,
-    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    changed_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Resolution evidence uploaded by officers (photos, documents)

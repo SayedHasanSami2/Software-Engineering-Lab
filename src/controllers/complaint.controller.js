@@ -1,8 +1,10 @@
 const db = require("../config/db");
+const { normalizeStatus, canTransition } = require("../lib/workflow");
 
 const STATUSES = [
     "submitted", "ai_analysis", "under_review", "assigned",
     "received", "in_progress", "resolved", "confirmed", "reopened",
+    "rejected", "duplicate",
 ];
 
 const generateReference = async () => {
@@ -189,23 +191,30 @@ const getComplaint = async (req, res) => {
     }
 };
 
-// PATCH /api/complaints/:id/status — officer (own dept), admin, or citizen confirm/reopen
+// PATCH /api/complaints/:id/status — workflow transitions only.
+// Staff (officer own-dept / admin): under_review->assigned|rejected|duplicate,
+//   assigned->in_progress|rejected, in_progress->resolved|rejected, resolved->in_progress.
+// Citizen (own complaint): resolved->confirmed, confirmed->reopened.
+// Status update + history + audit run in one transaction; the UPDATE is
+// guarded by the expected current status so a concurrent change fails with 409.
 const updateStatus = async (req, res) => {
+    const client = await db.pool.connect();
     try {
-        const { status, note } = req.body;
+        const { note } = req.body;
+        const toStatus = normalizeStatus(req.body.status);
 
-        if (!STATUSES.includes(status)) {
+        if (!toStatus) {
             return res.status(400).json({ success: false, message: `Invalid status. Allowed: ${STATUSES.join(", ")}` });
         }
 
-        const existing = await db.query("SELECT * FROM complaints WHERE complaint_id = $1", [req.params.id]);
+        const existing = await client.query("SELECT * FROM complaints WHERE complaint_id = $1", [req.params.id]);
         const complaint = existing.rows[0];
         if (!complaint) {
             return res.status(404).json({ success: false, message: "Complaint not found" });
         }
 
         const isCitizen = req.user.role_name === "Citizen";
-        const citizenActions = isCitizen && ["confirmed", "reopened"].includes(status) && complaint.citizen_id === req.user.user_id;
+        const citizenActions = isCitizen && complaint.citizen_id === req.user.user_id;
         const isOfficer = req.user.role_name === "Department Officer" && complaint.department_id === req.user.department_id;
         const isAdmin = req.user.role_name === "Administrator";
 
@@ -213,39 +222,145 @@ const updateStatus = async (req, res) => {
             return res.status(403).json({ success: false, message: "You cannot change this complaint's status" });
         }
 
-        // Officers must assign the complaint to their department first (or admin can)
-        if ((isOfficer || isAdmin) && !complaint.department_id && status !== "under_review") {
+        const transition = canTransition(complaint.status, toStatus, { citizen: isCitizen });
+        if (!transition.ok) {
+            return res.status(400).json({ success: false, message: transition.reason });
+        }
+
+        // Assigning requires a department on the complaint
+        if (toStatus === "assigned" && !complaint.department_id) {
             return res.status(400).json({ success: false, message: "Complaint has no department assigned yet" });
         }
 
-        // Intake statuses are set automatically at submission — staff cannot move a case back into them
-        if ((isOfficer || isAdmin) && ["submitted", "ai_analysis"].includes(status)) {
-            return res.status(400).json({ success: false, message: "Staff cannot set intake statuses" });
+        await client.query("BEGIN");
+
+        // Optimistic concurrency: only succeeds if status is still what we read
+        const updated = await client.query(
+            `UPDATE complaints SET status = $1, updated_at = CURRENT_TIMESTAMP
+             WHERE complaint_id = $2 AND status = $3
+             RETURNING complaint_id`,
+            [toStatus, req.params.id, complaint.status]
+        );
+        if (updated.rows.length === 0) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({ success: false, message: "Complaint was modified by another request — refresh and retry" });
         }
 
-        // A confirmed complaint is closed — only the citizen may reopen it
-        if ((isOfficer || isAdmin) && complaint.status === "confirmed") {
-            return res.status(400).json({ success: false, message: "Complaint is already confirmed — only the citizen can reopen it" });
-        }
-
-        await db.query("UPDATE complaints SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE complaint_id = $2", [status, req.params.id]);
-
-        await db.query(
+        await client.query(
             `INSERT INTO complaint_status_history (complaint_id, from_status, to_status, changed_by, note)
              VALUES ($1, $2, $3, $4, $5)`,
-            [req.params.id, complaint.status, status, req.user.user_id, note || null]
+            [req.params.id, complaint.status, toStatus, req.user.user_id, note || null]
         );
 
-        await db.query(
+        await client.query(
             `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
              VALUES ($1, 'STATUS_UPDATE', 'complaint', $2, $3)`,
-            [req.user.user_id, req.params.id, JSON.stringify({ from: complaint.status, to: status })]
+            [req.user.user_id, req.params.id, JSON.stringify({ from: complaint.status, to: toStatus })]
         );
 
-        res.json({ success: true, message: `Status updated to ${status}` });
+        await client.query("COMMIT");
+        res.json({ success: true, message: `Status updated to ${toStatus}`, data: { from: complaint.status, to: toStatus } });
     } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
         console.error("Update status failed:", error);
         res.status(500).json({ success: false, message: "Failed to update status" });
+    } finally {
+        client.release();
+    }
+};
+
+// PATCH /api/complaints/:id/review — reviewer corrects category/department, then assigns.
+// Allowed from pre-assignment statuses (submitted/ai_analysis/under_review).
+// Writes complaint_reviews + status history + audit in one transaction (row locked).
+const reviewComplaint = async (req, res) => {
+    const client = await db.pool.connect();
+    try {
+        if (!["Operator", "Administrator"].includes(req.user.role_name)) {
+            return res.status(403).json({ success: false, message: "Only reviewers (Operator/Administrator) can review complaints" });
+        }
+
+        const { category, department_id, officer_id, note } = req.body || {};
+        const hasCorrection = category !== undefined || department_id !== undefined || officer_id !== undefined;
+        if (!hasCorrection && !note) {
+            return res.status(400).json({ success: false, message: "Provide category, department_id, officer_id or note" });
+        }
+
+        await client.query("BEGIN");
+        const existing = await client.query(
+            "SELECT * FROM complaints WHERE complaint_id = $1 FOR UPDATE",
+            [req.params.id]
+        );
+        const complaint = existing.rows[0];
+        if (!complaint) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({ success: false, message: "Complaint not found" });
+        }
+
+        if (!["submitted", "ai_analysis", "under_review"].includes(complaint.status)) {
+            await client.query("ROLLBACK");
+            return res.status(400).json({ success: false, message: `Cannot review a complaint in '${complaint.status}' status` });
+        }
+
+        const newDepartmentId = department_id !== undefined ? department_id : complaint.department_id;
+        if (department_id !== undefined) {
+            const dept = await client.query("SELECT department_id FROM departments WHERE department_id = $1", [department_id]);
+            if (dept.rows.length === 0) {
+                await client.query("ROLLBACK");
+                return res.status(400).json({ success: false, message: "Invalid department_id" });
+            }
+        }
+        if (!newDepartmentId) {
+            await client.query("ROLLBACK");
+            return res.status(400).json({ success: false, message: "department_id is required to assign the complaint" });
+        }
+
+        const newCategory = category !== undefined ? (category === null ? null : String(category).trim() || null) : complaint.category;
+
+        const updated = await client.query(
+            `UPDATE complaints
+             SET category = $1,
+                 department_id = $2,
+                 assigned_officer_id = COALESCE($3, assigned_officer_id),
+                 status = 'assigned',
+                 requires_review = FALSE,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE complaint_id = $4
+             RETURNING *`,
+            [newCategory, newDepartmentId, officer_id || null, req.params.id]
+        );
+
+        await client.query(
+            `INSERT INTO complaint_reviews
+                (complaint_id, reviewer_id, old_category, new_category, old_department_id, new_department_id, note)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+            [req.params.id, req.user.user_id, complaint.category, newCategory,
+             complaint.department_id, newDepartmentId, note || null]
+        );
+
+        await client.query(
+            `INSERT INTO complaint_status_history (complaint_id, from_status, to_status, changed_by, note)
+             VALUES ($1, $2, 'assigned', $3, $4)`,
+            [req.params.id, complaint.status, req.user.user_id, note ? `Review: ${note}` : "Manual review assignment"]
+        );
+
+        await client.query(
+            `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
+             VALUES ($1, 'COMPLAINT_REVIEW', 'complaint', $2, $3)`,
+            [req.user.user_id, req.params.id, JSON.stringify({
+                from_status: complaint.status, to_status: "assigned",
+                old_category: complaint.category, new_category: newCategory,
+                old_department_id: complaint.department_id, new_department_id: newDepartmentId,
+            })]
+        );
+
+        await client.query("COMMIT");
+        res.json({ success: true, data: updated.rows[0] });
+    } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        console.error("Review complaint failed:", error);
+        res.status(500).json({ success: false, message: "Failed to review complaint" });
+    } finally {
+        client.release();
     }
 };
 
@@ -317,4 +432,4 @@ const uploadEvidence = async (req, res) => {
     }
 };
 
-module.exports = { createComplaint, listComplaints, getComplaint, updateStatus, assignComplaint, uploadEvidence };
+module.exports = { createComplaint, listComplaints, getComplaint, updateStatus, reviewComplaint, assignComplaint, uploadEvidence };
