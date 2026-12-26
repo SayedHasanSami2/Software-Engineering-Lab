@@ -2,6 +2,7 @@ const fs = require("fs");
 const db = require("../config/db");
 const aiConfig = require("../config/ai.config");
 const { recommendDepartment } = require("../lib/departmentRecommender");
+const { analyzeAndRoute } = require("../services/aiPipeline.service");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -146,4 +147,28 @@ const analyzeComplaint = async (req, res) => {
     }
 };
 
-module.exports = { transcribe, analyzeComplaint };
+// POST /api/ai/process/:complaint_id — run analysis + routing for a stored complaint.
+// Persists complaint_ai_analysis and applies the routing decision
+// (auto-assign or human review). Reviewer roles only.
+const processComplaintAnalysis = async (req, res) => {
+    try {
+        const result = await analyzeAndRoute(Number(req.params.complaint_id));
+        if (result.error === "not_found") {
+            return res.status(404).json({ success: false, message: "Complaint not found" });
+        }
+        res.json({
+            success: true,
+            aiFailed: result.aiFailed,
+            data: {
+                analysis: result.analysis,
+                analysis_id: result.persisted.analysis_id,
+                routing: result.routing,
+            },
+        });
+    } catch (error) {
+        console.error("Process complaint analysis failed:", error);
+        res.status(500).json({ success: false, message: "Analysis pipeline failed" });
+    }
+};
+
+module.exports = { transcribe, analyzeComplaint, processComplaintAnalysis };
