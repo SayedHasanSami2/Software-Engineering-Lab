@@ -61,6 +61,17 @@ const createComplaint = async (req, res) => {
             [req.user.user_id, complaint.complaint_id]
         );
 
+        // Photos attached at submission are stored as evidence
+        if (req.files && req.files.length > 0) {
+            for (const file of req.files) {
+                await db.query(
+                    `INSERT INTO complaint_evidence (complaint_id, file_path, file_type, uploaded_by)
+                     VALUES ($1, $2, $3, $4)`,
+                    [complaint.complaint_id, `/uploads/${file.filename}`, file.mimetype, req.user.user_id]
+                );
+            }
+        }
+
         res.status(201).json({ success: true, data: complaint });
     } catch (error) {
         console.error("Create complaint failed:", error);
@@ -179,6 +190,16 @@ const updateStatus = async (req, res) => {
             return res.status(400).json({ success: false, message: "Complaint has no department assigned yet" });
         }
 
+        // Intake statuses are set automatically at submission — staff cannot move a case back into them
+        if ((isOfficer || isAdmin) && ["submitted", "ai_analysis"].includes(status)) {
+            return res.status(400).json({ success: false, message: "Staff cannot set intake statuses" });
+        }
+
+        // A confirmed complaint is closed — only the citizen may reopen it
+        if ((isOfficer || isAdmin) && complaint.status === "confirmed") {
+            return res.status(400).json({ success: false, message: "Complaint is already confirmed — only the citizen can reopen it" });
+        }
+
         await db.query("UPDATE complaints SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE complaint_id = $2", [status, req.params.id]);
 
         await db.query(
@@ -258,7 +279,7 @@ const uploadEvidence = async (req, res) => {
         const result = await db.query(
             `INSERT INTO complaint_evidence (complaint_id, file_path, file_type, caption, uploaded_by)
              VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [`/uploads/${req.file.filename}`, req.file.mimetype, req.body.caption || null, req.user.user_id]
+            [req.params.id, `/uploads/${req.file.filename}`, req.file.mimetype, req.body.caption || null, req.user.user_id]
         );
 
         res.status(201).json({ success: true, data: result.rows[0] });

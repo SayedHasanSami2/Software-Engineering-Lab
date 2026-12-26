@@ -9,6 +9,7 @@ const departmentRoutes = require("./routes/department.route");
 const adminRoutes = require("./routes/admin.route");
 const publicRoutes = require("./routes/public.route");
 const aiRoutes = require("./routes/ai.route");
+const { errorHandler } = require("./middleware/error");
 
 const path = require("path");
 
@@ -36,6 +37,16 @@ app.get("/", (req, res) => {
     });
 });
 
+// Health check
+app.get("/api/health", async (req, res) => {
+    try {
+        await require("./config/db").query("SELECT 1");
+        res.json({ success: true, status: "ok", database: "connected" });
+    } catch {
+        res.status(503).json({ success: false, status: "degraded", database: "unreachable" });
+    }
+});
+
 // Not found
 app.use((req, res) => {
     res.status(404).json({
@@ -43,5 +54,7 @@ app.use((req, res) => {
         message: "Route not found",
     });
 });
+
+app.use(errorHandler);
 
 module.exports = app;

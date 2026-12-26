@@ -14,7 +14,7 @@ const router = express.Router();
 
 router.use(authenticate);
 
-router.post("/", createComplaint);
+router.post("/", upload.array("images", 5), createComplaint);
 router.get("/", listComplaints);
 router.get("/:id", getComplaint);
 router.patch("/:id/status", updateStatus);
