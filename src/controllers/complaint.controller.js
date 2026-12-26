@@ -1,5 +1,6 @@
 const db = require("../config/db");
 const { normalizeStatus, canTransition } = require("../lib/workflow");
+const { suggestDuplicates } = require("../services/duplicate.service");
 
 const STATUSES = [
     "submitted", "ai_analysis", "under_review", "assigned",
@@ -72,6 +73,13 @@ const createComplaint = async (req, res) => {
                     [complaint.complaint_id, `/uploads/${file.filename}`, file.mimetype, req.user.user_id]
                 );
             }
+        }
+
+        // Suggest possible duplicates (non-fatal — never block submission)
+        try {
+            await suggestDuplicates(complaint);
+        } catch (dupErr) {
+            console.error("Duplicate suggestion failed:", dupErr);
         }
 
         res.status(201).json({ success: true, data: complaint });

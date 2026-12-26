@@ -1,5 +1,6 @@
 const db = require("../config/db");
 const { decideRouting, PENDING_REVIEW_STATUS } = require("../lib/routing");
+const { computeUrgency } = require("../services/urgency.service");
 
 // GET /api/reviews — pending review queue.
 // Pending = status 'under_review' OR latest AI analysis flagged needs_human_review.
@@ -52,9 +53,18 @@ const listPendingReviews = async (req, res) => {
             [...params, limit, offset]
         );
 
+        // Effective urgency: AI score when present, else severity+keyword fallback
+        const rows = result.rows.map((r) => ({
+            ...r,
+            urgency_score: r.urgency_score ?? computeUrgency({
+                severity: r.severity,
+                text: [r.description, r.transcript].filter(Boolean).join(" "),
+            }),
+        }));
+
         res.json({
             success: true,
-            data: result.rows,
+            data: rows,
             pagination: {
                 page,
                 pageSize: limit,
