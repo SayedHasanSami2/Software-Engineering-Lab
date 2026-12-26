@@ -154,7 +154,35 @@ const getComplaint = async (req, res) => {
             [req.params.id]
         );
 
-        res.json({ success: true, data: { ...complaint, history: history.rows, evidence: evidence.rows } });
+        // Latest AI analysis (complaint_ai_analysis is append-only)
+        const aiAnalysis = await db.query(
+            `SELECT * FROM complaint_ai_analysis
+             WHERE complaint_id = $1 ORDER BY created_at DESC LIMIT 1`,
+            [req.params.id]
+        );
+
+        // Linked duplicates (both directions resolved to reference codes)
+        const duplicates = await db.query(
+            `SELECT d.duplicate_id, d.similarity, d.state, d.created_at,
+                    CASE WHEN d.complaint_id = $1 THEN d.duplicate_of_id ELSE d.complaint_id END AS other_id,
+                    oc.reference_code AS other_reference_code
+             FROM complaint_duplicates d
+             JOIN complaints oc ON oc.complaint_id =
+                 CASE WHEN d.complaint_id = $1 THEN d.duplicate_of_id ELSE d.complaint_id END
+             WHERE d.complaint_id = $1 OR d.duplicate_of_id = $1`,
+            [req.params.id]
+        );
+
+        res.json({
+            success: true,
+            data: {
+                ...complaint,
+                history: history.rows,
+                evidence: evidence.rows,
+                ai_analysis: aiAnalysis.rows[0] || null,
+                duplicates: duplicates.rows,
+            },
+        });
     } catch (error) {
         console.error("Get complaint failed:", error);
         res.status(500).json({ success: false, message: "Failed to fetch complaint" });

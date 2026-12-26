@@ -9,6 +9,7 @@ const departmentRoutes = require("./routes/department.route");
 const adminRoutes = require("./routes/admin.route");
 const publicRoutes = require("./routes/public.route");
 const aiRoutes = require("./routes/ai.route");
+const reviewRoutes = require("./routes/review.route");
 const { errorHandler } = require("./middleware/error");
 
 const path = require("path");
@@ -28,6 +29,7 @@ app.use("/api/departments", departmentRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/public", publicRoutes);
 app.use("/api/ai", aiRoutes);
+app.use("/api/reviews", reviewRoutes);
 
 // Home route
 app.get("/", (req, res) => {
