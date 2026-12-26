@@ -50,8 +50,8 @@ const createComplaint = async (req, res) => {
         const complaint = result.rows[0];
 
         await db.query(
-            `INSERT INTO complaint_status_history (complaint_id, status, changed_by, note)
-             VALUES ($1, 'submitted', $2, 'Complaint submitted')`,
+            `INSERT INTO complaint_status_history (complaint_id, from_status, to_status, changed_by, note)
+             VALUES ($1, NULL, 'submitted', $2, 'Complaint submitted')`,
             [complaint.complaint_id, req.user.user_id]
         );
 
@@ -142,7 +142,7 @@ const getComplaint = async (req, res) => {
             `SELECT h.*, u.full_name AS changed_by_name
              FROM complaint_status_history h
              LEFT JOIN users u ON u.user_id = h.changed_by
-             WHERE h.complaint_id = $1 ORDER BY h.created_at`,
+             WHERE h.complaint_id = $1 ORDER BY h.changed_at`,
             [req.params.id]
         );
 
@@ -203,9 +203,9 @@ const updateStatus = async (req, res) => {
         await db.query("UPDATE complaints SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE complaint_id = $2", [status, req.params.id]);
 
         await db.query(
-            `INSERT INTO complaint_status_history (complaint_id, status, changed_by, note)
-             VALUES ($1, $2, $3, $4)`,
-            [req.params.id, status, req.user.user_id, note || null]
+            `INSERT INTO complaint_status_history (complaint_id, from_status, to_status, changed_by, note)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [req.params.id, complaint.status, status, req.user.user_id, note || null]
         );
 
         await db.query(
