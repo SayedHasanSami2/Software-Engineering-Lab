@@ -427,6 +427,15 @@ const assignComplaint = async (req, res) => {
             return res.status(404).json({ success: false, message: "Complaint not found" });
         }
 
+        const isAdmin = req.user.role_name === "Administrator";
+        // Admins may reassign any non-terminal complaint; terminal states
+        // (resolved/confirmed/rejected/duplicate) are final.
+        const TERMINAL = ["resolved", "confirmed", "rejected", "duplicate"];
+        if (isAdmin && TERMINAL.includes(complaint.status)) {
+            await client.query("ROLLBACK");
+            return res.status(400).json({ success: false, message: `Cannot reassign a complaint in '${complaint.status}' status` });
+        }
+
         if (req.user.role_name === "Department Officer") {
             if (complaint.department_id !== req.user.department_id) {
                 await client.query("ROLLBACK");
@@ -457,23 +466,29 @@ const assignComplaint = async (req, res) => {
         }
 
         const wasPreAssignment = ["submitted", "ai_analysis", "under_review"].includes(complaint.status);
+        const deptChanged = Number(department_id) !== complaint.department_id;
+        // Admin moving a complaint to another department resets it to
+        // 'assigned' and clears the officer — the new dept starts fresh.
+        const newStatus = wasPreAssignment || (isAdmin && deptChanged) ? "assigned" : complaint.status;
+        const clearOfficer = isAdmin && deptChanged;
 
         const result = await client.query(
             `UPDATE complaints
              SET department_id = $1,
-                 assigned_officer_id = COALESCE($2, assigned_officer_id),
-                 status = CASE WHEN status IN ('submitted','ai_analysis','under_review') THEN 'assigned' ELSE status END,
+                 assigned_officer_id = CASE WHEN $4 THEN NULL ELSE COALESCE($2, assigned_officer_id) END,
+                 status = $5,
                  updated_at = CURRENT_TIMESTAMP
              WHERE complaint_id = $3
              RETURNING *`,
-            [department_id, officer_id || null, req.params.id]
+            [department_id, officer_id || null, req.params.id, clearOfficer, newStatus]
         );
 
-        if (wasPreAssignment) {
+        if (newStatus !== complaint.status) {
             await client.query(
                 `INSERT INTO complaint_status_history (complaint_id, from_status, to_status, changed_by, note)
-                 VALUES ($1, $2, 'assigned', $3, $4)`,
-                [req.params.id, complaint.status, req.user.user_id, "Department assigned"]
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [req.params.id, complaint.status, newStatus, req.user.user_id,
+                 deptChanged ? "Department reassigned" : "Department assigned"]
             );
         }
 
@@ -484,11 +499,25 @@ const assignComplaint = async (req, res) => {
                 from_status: complaint.status,
                 department_id: Number(department_id),
                 officer_id: officer_id || null,
+                reassigned: deptChanged,
             })]
         );
 
+        // Warn when the target department has nobody to work the complaint
+        const officers = await client.query(
+            `SELECT COUNT(*)::int AS c FROM users u
+             JOIN roles r ON r.role_id = u.role_id
+             WHERE u.department_id = $1
+               AND r.role_name = 'Department Officer'
+               AND u.is_active = TRUE AND u.deleted_at IS NULL`,
+            [department_id]
+        );
+        const warning = officers.rows[0].c === 0
+            ? "This department has no active officers — the complaint cannot be worked until one is assigned."
+            : null;
+
         await client.query("COMMIT");
-        res.json({ success: true, data: result.rows[0] });
+        res.json({ success: true, data: result.rows[0], ...(warning ? { warning } : {}) });
     } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
         console.error("Assign complaint failed:", error);
