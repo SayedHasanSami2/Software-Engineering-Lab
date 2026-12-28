@@ -88,7 +88,14 @@ const createComplaint = async (req, res) => {
             console.error("Auto AI pipeline failed:", aiErr);
         }
 
-        res.status(201).json({ success: true, data: complaint });
+        // Return the post-routing row — AI analysis may have changed
+        // status (submitted -> under_review/assigned) and department_id
+        const fresh = await db.query(
+            "SELECT * FROM complaints WHERE complaint_id = $1",
+            [complaint.complaint_id]
+        );
+
+        res.status(201).json({ success: true, data: fresh.rows[0] || complaint });
     } catch (error) {
         console.error("Create complaint failed:", error);
         res.status(500).json({ success: false, message: "Failed to submit complaint" });

@@ -8,7 +8,7 @@ const getStats = async (req, res) => {
             db.query("SELECT COUNT(*)::int AS c FROM complaints"),
             db.query("SELECT COUNT(*)::int AS c FROM users"),
             db.query("SELECT COUNT(*)::int AS c FROM departments"),
-            db.query("SELECT COUNT(*)::int AS c FROM complaints WHERE status NOT IN ('resolved','confirmed')"),
+            db.query("SELECT COUNT(*)::int AS c FROM complaints WHERE status NOT IN ('resolved','confirmed','rejected','duplicate')"),
             db.query("SELECT COUNT(*)::int AS c FROM complaints WHERE status IN ('resolved','confirmed')"),
         ]);
         res.json({
