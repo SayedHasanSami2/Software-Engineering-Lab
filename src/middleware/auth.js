@@ -23,28 +23,36 @@ const authenticate = async (req, res, next) => {
         return res.status(401).json({ success: false, message: "Invalid or expired token" });
     }
 
-    // Cached per user for up to 60s; admin disable/delete invalidates eagerly.
-    let active = userStatusCache.get(payload.user_id);
-    if (active === undefined) {
+    // Fresh DB claims (cached ≤60s; admin disable/delete invalidates eagerly).
+    // JWT claims are overridden so role/department changes apply immediately
+    // instead of waiting out the token's 12h lifetime.
+    let claims = userStatusCache.get(payload.user_id);
+    if (!claims) {
         try {
             const result = await db.query(
-                "SELECT is_active, deleted_at FROM users WHERE user_id = $1",
+                `SELECT u.is_active, u.deleted_at, u.department_id, r.role_name
+                 FROM users u JOIN roles r ON r.role_id = u.role_id
+                 WHERE u.user_id = $1`,
                 [payload.user_id]
             );
-            const user = result.rows[0];
-            active = Boolean(user && user.is_active && !user.deleted_at);
-            userStatusCache.set(payload.user_id, active);
+            const u = result.rows[0];
+            claims = {
+                active: Boolean(u && u.is_active && !u.deleted_at),
+                role_name: u ? u.role_name : null,
+                department_id: u ? u.department_id : null,
+            };
+            userStatusCache.set(payload.user_id, claims);
         } catch (error) {
             console.error("Auth check failed:", error);
             return res.status(500).json({ success: false, message: "Authentication check failed" });
         }
     }
 
-    if (!active) {
+    if (!claims.active) {
         return res.status(401).json({ success: false, message: "Account is disabled or no longer exists" });
     }
 
-    req.user = payload;
+    req.user = { ...payload, role_name: claims.role_name, department_id: claims.department_id };
     next();
 };
 
