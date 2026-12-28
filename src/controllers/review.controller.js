@@ -3,11 +3,13 @@ const { decideRouting, PENDING_REVIEW_STATUS } = require("../lib/routing");
 const { computeUrgency } = require("../services/urgency.service");
 
 // GET /api/reviews — pending review queue.
-// Pending = status 'under_review' OR latest AI analysis flagged needs_human_review.
+// Pending = intake statuses only: submitted | ai_analysis | under_review.
+// (Reviewed/rejected/duplicate complaints must not reappear just because
+// their latest AI analysis still carries needs_human_review.)
 // Sorted by urgency_score DESC (highest first), paginated, filterable by category/department.
 const listPendingReviews = async (req, res) => {
     try {
-        const conditions = ["(c.status = 'under_review' OR a.needs_human_review = TRUE)"];
+        const conditions = ["c.status IN ('submitted','ai_analysis','under_review')"];
         const params = [];
 
         if (req.query.category) {

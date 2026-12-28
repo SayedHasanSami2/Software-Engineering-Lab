@@ -54,16 +54,23 @@ test("RESOLVED -> IN_PROGRESS (reopen work) allowed for staff", () => {
     assert.equal(canTransition("resolved", "assigned").ok, false);
 });
 
+test("REOPENED -> IN_PROGRESS allowed for staff", () => {
+    assert.equal(canTransition("reopened", "in_progress").ok, true);
+    assert.equal(canTransition("reopened", "assigned").ok, false);
+    assert.equal(canTransition("reopened", "resolved").ok, false);
+});
+
 test("terminal states have no staff transitions", () => {
-    for (const from of ["rejected", "duplicate", "confirmed", "submitted", "ai_analysis", "received", "reopened"]) {
+    for (const from of ["rejected", "duplicate", "confirmed", "submitted", "ai_analysis", "received"]) {
         assert.equal(canTransition(from, "in_progress").ok, false, from);
         assert.equal(canTransition(from, "assigned").ok, false, from);
     }
 });
 
 // ---- citizen transitions ----
-test("citizen: resolved -> confirmed, confirmed -> reopened", () => {
+test("citizen: resolved -> confirmed | reopened, confirmed -> reopened", () => {
     assert.equal(canTransition("resolved", "confirmed", { citizen: true }).ok, true);
+    assert.equal(canTransition("resolved", "reopened", { citizen: true }).ok, true);
     assert.equal(canTransition("confirmed", "reopened", { citizen: true }).ok, true);
 });
 

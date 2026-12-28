@@ -8,18 +8,19 @@
 //   REJECTED       -> rejected   (new enum value, migration 002)
 //   DUPLICATE      -> duplicate  (new enum value, migration 002)
 //
-// Staff transitions (Operator intake aside, Officer own-dept, Admin):
+// Staff transitions (Officer own-dept, Admin; Operator limited to review reject/duplicate):
 //   under_review -> assigned | rejected | duplicate
 //   assigned     -> in_progress | rejected
 //   in_progress  -> resolved | rejected
 //   resolved     -> in_progress
+//   reopened     -> in_progress
 //
 // Citizen transitions (own complaint only):
-//   resolved  -> confirmed
+//   resolved  -> confirmed | reopened
 //   confirmed -> reopened
 //
-// Not reachable via transitions (by design, flagged to team):
-//   submitted, ai_analysis (intake), received, reopened (terminal-ish)
+// Not reachable via transitions (by design):
+//   submitted, ai_analysis (intake), received (unused legacy)
 
 const DB_STATUSES = [
     "submitted", "ai_analysis", "under_review", "assigned",
@@ -51,10 +52,11 @@ const STAFF_TRANSITIONS = {
     assigned: ["in_progress", "rejected"],
     in_progress: ["resolved", "rejected"],
     resolved: ["in_progress"],
+    reopened: ["in_progress"],
 };
 
 const CITIZEN_TRANSITIONS = {
-    resolved: ["confirmed"],
+    resolved: ["confirmed", "reopened"],
     confirmed: ["reopened"],
 };
 

@@ -250,8 +250,13 @@ const updateStatus = async (req, res) => {
         const citizenActions = isCitizen && complaint.citizen_id === req.user.user_id;
         const isOfficer = req.user.role_name === "Department Officer" && complaint.department_id === req.user.department_id;
         const isAdmin = req.user.role_name === "Administrator";
+        // Operators may only reject or mark duplicate while a complaint awaits review
+        const isOperatorReview =
+            req.user.role_name === "Operator" &&
+            complaint.status === "under_review" &&
+            ["rejected", "duplicate"].includes(toStatus);
 
-        if (!citizenActions && !isOfficer && !isAdmin) {
+        if (!citizenActions && !isOfficer && !isAdmin && !isOperatorReview) {
             return res.status(403).json({ success: false, message: "You cannot change this complaint's status" });
         }
 
@@ -397,8 +402,12 @@ const reviewComplaint = async (req, res) => {
     }
 };
 
-// PATCH /api/complaints/:id/assign — admin/officer assigns department + officer
+// PATCH /api/complaints/:id/assign — admin/officer assigns department + officer.
+// Officers may only touch complaints in their own department and may only
+// assign them to their own department. Writes status history (when the
+// status actually changes) and an audit log entry in one transaction.
 const assignComplaint = async (req, res) => {
+    const client = await db.pool.connect();
     try {
         const { department_id, officer_id } = req.body;
 
@@ -409,7 +418,50 @@ const assignComplaint = async (req, res) => {
             return res.status(400).json({ success: false, message: "department_id is required" });
         }
 
-        const result = await db.query(
+        await client.query("BEGIN");
+
+        const existing = await client.query(
+            "SELECT * FROM complaints WHERE complaint_id = $1 FOR UPDATE",
+            [req.params.id]
+        );
+        const complaint = existing.rows[0];
+        if (!complaint) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({ success: false, message: "Complaint not found" });
+        }
+
+        if (req.user.role_name === "Department Officer") {
+            if (complaint.department_id !== req.user.department_id) {
+                await client.query("ROLLBACK");
+                return res.status(403).json({ success: false, message: "You can only assign complaints in your own department" });
+            }
+            if (Number(department_id) !== req.user.department_id) {
+                await client.query("ROLLBACK");
+                return res.status(403).json({ success: false, message: "You can only assign complaints to your own department" });
+            }
+        }
+
+        const dept = await client.query("SELECT department_id FROM departments WHERE department_id = $1", [department_id]);
+        if (dept.rows.length === 0) {
+            await client.query("ROLLBACK");
+            return res.status(400).json({ success: false, message: "Invalid department_id" });
+        }
+
+        if (officer_id) {
+            const officer = await client.query("SELECT user_id, department_id FROM users WHERE user_id = $1", [officer_id]);
+            if (officer.rows.length === 0) {
+                await client.query("ROLLBACK");
+                return res.status(400).json({ success: false, message: "Invalid officer_id" });
+            }
+            if (req.user.role_name === "Department Officer" && officer.rows[0].department_id !== req.user.department_id) {
+                await client.query("ROLLBACK");
+                return res.status(403).json({ success: false, message: "Officer belongs to a different department" });
+            }
+        }
+
+        const wasPreAssignment = ["submitted", "ai_analysis", "under_review"].includes(complaint.status);
+
+        const result = await client.query(
             `UPDATE complaints
              SET department_id = $1,
                  assigned_officer_id = COALESCE($2, assigned_officer_id),
@@ -420,14 +472,32 @@ const assignComplaint = async (req, res) => {
             [department_id, officer_id || null, req.params.id]
         );
 
-        if (result.rows.length === 0) {
-            return res.status(404).json({ success: false, message: "Complaint not found" });
+        if (wasPreAssignment) {
+            await client.query(
+                `INSERT INTO complaint_status_history (complaint_id, from_status, to_status, changed_by, note)
+                 VALUES ($1, $2, 'assigned', $3, $4)`,
+                [req.params.id, complaint.status, req.user.user_id, "Department assigned"]
+            );
         }
 
+        await client.query(
+            `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
+             VALUES ($1, 'COMPLAINT_ASSIGN', 'complaint', $2, $3)`,
+            [req.user.user_id, req.params.id, JSON.stringify({
+                from_status: complaint.status,
+                department_id: Number(department_id),
+                officer_id: officer_id || null,
+            })]
+        );
+
+        await client.query("COMMIT");
         res.json({ success: true, data: result.rows[0] });
     } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
         console.error("Assign complaint failed:", error);
         res.status(500).json({ success: false, message: "Failed to assign complaint" });
+    } finally {
+        client.release();
     }
 };
 
