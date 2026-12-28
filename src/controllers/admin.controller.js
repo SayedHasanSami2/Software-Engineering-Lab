@@ -142,16 +142,20 @@ const createDepartment = async (req, res) => {
     }
 };
 
-// PATCH /api/admin/departments/:id
+// PATCH /api/admin/departments/:id — edit fields and/or reactivate (is_active)
 const updateDepartment = async (req, res) => {
     try {
-        const { name, description, contact_info } = req.body;
+        const { name, description, contact_info, is_active } = req.body;
+        if (is_active !== undefined && typeof is_active !== "boolean") {
+            return res.status(400).json({ success: false, message: "is_active must be a boolean" });
+        }
         const result = await db.query(
             `UPDATE departments SET name = COALESCE($1, name),
                     description = COALESCE($2, description),
-                    contact_info = COALESCE($3, contact_info)
-             WHERE department_id = $4 RETURNING *`,
-            [name || null, description || null, contact_info || null, req.params.id]
+                    contact_info = COALESCE($3, contact_info),
+                    is_active = COALESCE($4, is_active)
+             WHERE department_id = $5 RETURNING *`,
+            [name || null, description || null, contact_info || null, is_active ?? null, req.params.id]
         );
         if (result.rows.length === 0) {
             return res.status(404).json({ success: false, message: "Department not found" });
