@@ -4,12 +4,18 @@ import api from '../../api'
 const input = 'w-full border rounded-lg px-3 py-2 text-sm'
 const btn = 'bg-primary text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-deep disabled:opacity-50'
 
+// All system roles — never derive from existing users, or a role with no
+// users yet could not be selected.
+const ALL_ROLES = ['Citizen', 'Operator', 'Department Officer', 'Administrator']
+
+const EMPTY_FORM = { full_name: '', phone: '', email: '', password: '', role_name: 'Citizen', department_id: '', address: '' }
+
 export default function UsersTab({ departments }) {
   const [users, setUsers] = useState([])
-  const [roles, setRoles] = useState([])
-  const [form, setForm] = useState({ full_name: '', phone: '', email: '', password: '', role_name: 'Citizen', department_id: '', address: '' })
+  const [form, setForm] = useState(EMPTY_FORM)
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState(null)
 
   const load = useCallback(async () => {
     try {
@@ -22,22 +28,20 @@ export default function UsersTab({ departments }) {
 
   useEffect(() => { load() }, [load])
 
-  useEffect(() => {
-    // roles list is small — derive unique role names from users, fallback to known list
-    const names = [...new Set(users.map((u) => u.role_name))]
-    setRoles(names.length ? names : ['Citizen', 'Operator', 'Department Officer', 'Administrator'])
-  }, [users])
-
   const create = async (e) => {
     e.preventDefault()
     setMsg('')
     setError('')
+    if (form.role_name === 'Department Officer' && !form.department_id) {
+      setError('Department is required for Department Officer')
+      return
+    }
     try {
       const payload = { ...form }
       if (payload.department_id) payload.department_id = Number(payload.department_id)
       else delete payload.department_id
       await api.post('/admin/users', payload)
-      setForm({ full_name: '', phone: '', email: '', password: '', role_name: 'Citizen', department_id: '', address: '' })
+      setForm(EMPTY_FORM)
       setMsg('User created')
       load()
     } catch (err) {
@@ -54,6 +58,20 @@ export default function UsersTab({ departments }) {
     }
   }
 
+  const remove = async (u) => {
+    if (!window.confirm(`Delete ${u.full_name}? Their complaints and history are kept, but they will be signed out and their phone/email freed for reuse.`)) return
+    setBusyId(u.user_id)
+    setError('')
+    try {
+      await api.delete(`/admin/users/${u.user_id}`)
+      load()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Delete failed')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <div className="space-y-4">
       <section className="bg-surface rounded-xl shadow p-6">
@@ -64,10 +82,15 @@ export default function UsersTab({ departments }) {
           <input className={input} placeholder="Email (optional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <input className={input} type="password" placeholder="Password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
           <select className={input} value={form.role_name} onChange={(e) => setForm({ ...form, role_name: e.target.value })}>
-            {roles.map((r) => <option key={r} value={r}>{r}</option>)}
+            {ALL_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
-          <select className={input} value={form.department_id} onChange={(e) => setForm({ ...form, department_id: e.target.value })}>
-            <option value="">No department</option>
+          <select
+            className={input}
+            value={form.department_id}
+            onChange={(e) => setForm({ ...form, department_id: e.target.value })}
+            required={form.role_name === 'Department Officer'}
+          >
+            <option value="">{form.role_name === 'Department Officer' ? 'Department (required)' : 'No department'}</option>
             {departments.map((d) => <option key={d.department_id} value={d.department_id}>{d.name}</option>)}
           </select>
           <input className={input} placeholder="Address (optional)" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
@@ -101,9 +124,16 @@ export default function UsersTab({ departments }) {
                     {u.is_active ? 'Active' : 'Disabled'}
                   </span>
                 </td>
-                <td className="p-3">
-                  <button onClick={() => toggle(u)} className="text-sm text-primary hover:underline">
+                <td className="p-3 whitespace-nowrap">
+                  <button onClick={() => toggle(u)} className="text-sm text-primary hover:underline mr-3">
                     {u.is_active ? 'Disable' : 'Enable'}
+                  </button>
+                  <button
+                    onClick={() => remove(u)}
+                    disabled={busyId === u.user_id}
+                    className="text-sm text-danger hover:underline disabled:opacity-50"
+                  >
+                    {busyId === u.user_id ? '…' : 'Delete'}
                   </button>
                 </td>
               </tr>

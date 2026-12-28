@@ -8,6 +8,7 @@ export default function DepartmentsTab() {
   const [departments, setDepartments] = useState([])
   const [form, setForm] = useState({ name: '', description: '', contact_info: '' })
   const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState(null)
 
   const load = useCallback(async () => {
     try {
@@ -29,6 +30,33 @@ export default function DepartmentsTab() {
       load()
     } catch (err) {
       setError(err.response?.data?.message || 'Create failed')
+    }
+  }
+
+  const reactivate = async (d) => {
+    setBusyId(d.department_id)
+    setError('')
+    try {
+      await api.patch(`/admin/departments/${d.department_id}`, { is_active: true })
+      load()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Reactivate failed')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const remove = async (d) => {
+    if (!window.confirm(`Deactivate "${d.name}"? It will be hidden from dropdowns and AI routing until reactivated.`)) return
+    setBusyId(d.department_id)
+    setError('')
+    try {
+      await api.delete(`/admin/departments/${d.department_id}`)
+      load()
+    } catch (err) {
+      setError(err.response?.data?.message || 'Delete failed')
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -54,6 +82,8 @@ export default function DepartmentsTab() {
               <th className="text-left p-3">Contact</th>
               <th className="text-left p-3">Complaints</th>
               <th className="text-left p-3">Officers</th>
+              <th className="text-left p-3">Status</th>
+              <th className="text-left p-3"></th>
             </tr>
           </thead>
           <tbody>
@@ -64,6 +94,30 @@ export default function DepartmentsTab() {
                 <td className="p-3 text-muted">{d.contact_info || '-'}</td>
                 <td className="p-3">{d.complaint_count}</td>
                 <td className="p-3">{d.officer_count}</td>
+                <td className="p-3">
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${d.is_active ? 'bg-success/10 text-success' : 'bg-line/40 text-muted'}`}>
+                    {d.is_active ? 'Active' : 'Inactive'}
+                  </span>
+                </td>
+                <td className="p-3">
+                  {d.is_active ? (
+                    <button
+                      onClick={() => remove(d)}
+                      disabled={busyId === d.department_id}
+                      className="text-danger text-xs font-bold hover:underline disabled:opacity-50"
+                    >
+                      {busyId === d.department_id ? '…' : 'Delete'}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => reactivate(d)}
+                      disabled={busyId === d.department_id}
+                      className="text-primary text-xs font-bold hover:underline disabled:opacity-50"
+                    >
+                      {busyId === d.department_id ? '…' : 'Reactivate'}
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -1,6 +1,7 @@
 export const STATUSES = [
   'submitted', 'ai_analysis', 'under_review', 'assigned',
   'received', 'in_progress', 'resolved', 'confirmed', 'reopened',
+  'rejected', 'duplicate',
 ]
 
 export const STATUS_LABELS = {
@@ -13,6 +14,8 @@ export const STATUS_LABELS = {
   resolved: 'Resolved',
   confirmed: 'Confirmed',
   reopened: 'Reopened',
+  rejected: 'Rejected',
+  duplicate: 'Duplicate',
 }
 
 // 7-step progress bar position per status (matches design)
@@ -37,9 +40,19 @@ export const CATEGORY_LABELS = {
 
 export const isResolved = (status) => ['resolved', 'confirmed'].includes(status)
 
+// Terminal/closed statuses — rejected and duplicate complaints are not "open"
+export const isTerminal = (status) => ['resolved', 'confirmed', 'rejected', 'duplicate'].includes(status)
+
+export const urgencyBadgeClass = (score) => {
+  if (score == null) return 'bg-line/40 text-muted'
+  if (score >= 70) return 'bg-danger/10 text-danger'
+  if (score >= 40) return 'bg-warning/10 text-warning'
+  return 'bg-success/10 text-success'
+}
+
 export const statusBadgeClass = (status) => {
   if (isResolved(status)) return 'bg-success/10 text-success'
-  if (status === 'reopened') return 'bg-danger/10 text-danger'
+  if (status === 'reopened' || status === 'rejected' || status === 'duplicate') return 'bg-danger/10 text-danger'
   if (status === 'ai_analysis') return 'bg-ai/10 text-ai'
   if (status === 'under_review') return 'bg-warning/10 text-warning'
   return 'bg-primary/10 text-primary'

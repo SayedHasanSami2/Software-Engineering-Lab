@@ -1,9 +1,8 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import api from '../api'
-import { STATUS_LABELS, STATUS_STEP, statusBadgeClass, isResolved } from '../lib/constants'
-
-const OFFICER_ACTIONS = ['received', 'in_progress', 'resolved']
-const STAFF_ROLES = ['Administrator', 'Department Officer', 'Operator']
+import { ComplaintPinMap } from './LocationMaps'
+import { STATUS_LABELS, STATUS_STEP, statusBadgeClass, isTerminal } from '../lib/constants'
+import { nextStatuses, ACTION_LABELS, ACTION_STYLES } from '../lib/workflow'
 
 function StepBar({ status }) {
   const step = STATUS_STEP[status] || 0
@@ -23,8 +22,19 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
   const [assignDept, setAssignDept] = useState('')
   const [caption, setCaption] = useState('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef(null)
+
+  // While expanded, refetch details whenever the list row reports a newer
+  // updated_at — keeps an open card fresh during polling/tab switches.
+  useEffect(() => {
+    if (!open || !detail) return
+    api.get(`/complaints/${c.complaint_id}`)
+      .then((res) => setDetail(res.data.data))
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.updated_at, open])
 
   const toggle = async () => {
     if (open) {
@@ -44,6 +54,7 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
 
   const act = async (fn) => {
     setError('')
+    setNotice('')
     try {
       await fn()
       const res = await api.get(`/complaints/${c.complaint_id}`)
@@ -58,7 +69,10 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
     act(() => api.patch(`/complaints/${c.complaint_id}/status`, { status, note }))
 
   const assign = () =>
-    act(() => api.patch(`/complaints/${c.complaint_id}/assign`, { department_id: Number(assignDept) }))
+    act(async () => {
+      const res = await api.patch(`/complaints/${c.complaint_id}/assign`, { department_id: Number(assignDept) })
+      if (res.data?.warning) setNotice(res.data.warning)
+    })
 
   const uploadEvidence = async () => {
     const file = fileRef.current?.files?.[0]
@@ -88,14 +102,24 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
   }
 
   const d = detail || c
-  const canAssign = !d.department_id && ['Administrator', 'Operator'].includes(user.role_name)
+  const terminal = isTerminal(d.status)
+  // Admins may (re)assign any non-terminal complaint; Operators only while unassigned
+  const canAssign =
+    (user.role_name === 'Administrator' && !terminal) ||
+    (user.role_name === 'Operator' && !d.department_id && !terminal)
   const canOfficerAct =
     (user.role_name === 'Department Officer' && d.department_id === user.department_id &&
-      !isResolved(d.status)) ||
-    (user.role_name === 'Administrator' && !isResolved(d.status))
-  const canCitizenConfirm =
-    user.role_name === 'Citizen' && d.citizen_id === user.user_id && d.status === 'resolved'
-  const canUploadEvidence = STAFF_ROLES.includes(user.role_name)
+      !terminal) ||
+    (user.role_name === 'Administrator' && !terminal)
+  // 'assigned' is excluded — it needs a department, handled by the assign UI above
+  const officerActions = canOfficerAct ? nextStatuses(d.status).filter((s) => s !== 'assigned') : []
+  const citizenActions =
+    user.role_name === 'Citizen' && d.citizen_id === user.user_id
+      ? nextStatuses(d.status, { citizen: true })
+      : []
+  // Only the citizen who owns the complaint may upload evidence;
+  // staff roles can view it but get 403 on upload.
+  const canUploadEvidence = user.role_name === 'Citizen' && d.citizen_id === user.user_id
   const input = 'border border-line rounded-lg px-3 py-2 text-sm w-full bg-surface'
 
   return (
@@ -121,6 +145,7 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
         </button>
       </div>
       {error && <p className="text-danger text-sm mt-2">{error}</p>}
+      {notice && <p className="text-warning text-sm mt-2">{notice}</p>}
 
       {open && detail && (
         <div className="mt-4 pt-4 border-t border-line space-y-4">
@@ -131,14 +156,18 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
             )}
           </p>
 
+          {(d.latitude != null && d.longitude != null) && (
+            <ComplaintPinMap latitude={d.latitude} longitude={d.longitude} />
+          )}
+
           {detail.history?.length > 0 && (
             <div>
               <h4 className="font-bold text-sm mb-1">History</h4>
               <ol className="text-sm space-y-1">
                 {detail.history.map((h) => (
                   <li key={h.history_id} className="text-muted">
-                    <b className="text-ink">{STATUS_LABELS[h.status] || h.status}</b> by{' '}
-                    {h.changed_by_name || 'system'}, {new Date(h.created_at).toLocaleString()}
+                    <b className="text-ink">{STATUS_LABELS[h.to_status || h.status] || h.to_status || h.status}</b> by{' '}
+                    {h.changed_by_name || 'system'}, {new Date(h.changed_at || h.created_at).toLocaleString()}
                     {h.note ? ` — ${h.note}` : ''}
                   </li>
                 ))}
@@ -171,17 +200,17 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
                 ))}
               </select>
               <button onClick={assign} disabled={!assignDept} className="bg-primary text-white px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50 whitespace-nowrap">
-                Assign
+                {d.department_id ? 'Reassign' : 'Assign'}
               </button>
             </div>
           )}
 
-          {canOfficerAct && (
+          {officerActions.length > 0 && (
             <div className="space-y-2">
               <input className={input} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="flex gap-2 flex-wrap">
-                {OFFICER_ACTIONS.filter((s) => s !== d.status).map((s) => (
-                  <button key={s} onClick={() => setStatus(s)} className="bg-deep text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-primary">
+                {officerActions.map((s) => (
+                  <button key={s} onClick={() => setStatus(s)} className={`${ACTION_STYLES[s] || 'bg-deep'} text-white px-3 py-2 rounded-lg text-sm font-semibold`}>
                     Mark {STATUS_LABELS[s].toLowerCase()}
                   </button>
                 ))}
@@ -201,14 +230,13 @@ export default function ComplaintCard({ c, user, departments, onRefresh }) {
             </div>
           )}
 
-          {canCitizenConfirm && (
+          {citizenActions.length > 0 && (
             <div className="flex gap-2">
-              <button onClick={() => setStatus('confirmed')} className="bg-success text-white px-4 py-2 rounded-lg text-sm font-bold">
-                Confirm fixed
-              </button>
-              <button onClick={() => setStatus('reopened')} className="bg-danger text-white px-4 py-2 rounded-lg text-sm font-bold">
-                Reopen
-              </button>
+              {citizenActions.map((s) => (
+                <button key={s} onClick={() => setStatus(s)} className={`${ACTION_STYLES[s] || 'bg-deep'} text-white px-4 py-2 rounded-lg text-sm font-bold`}>
+                  {ACTION_LABELS[s] || STATUS_LABELS[s]}
+                </button>
+              ))}
             </div>
           )}
         </div>

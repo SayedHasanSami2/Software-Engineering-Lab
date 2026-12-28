@@ -5,6 +5,8 @@ import Login from './pages/Login'
 import Register from './pages/Register'
 import StaffLogin from './pages/StaffLogin'
 import Dashboard from './pages/Dashboard'
+import ReviewQueue from './pages/ReviewQueue'
+import ReviewDetail from './pages/ReviewDetail'
 
 function getUser() {
   try { return JSON.parse(localStorage.getItem('vd_user')) } catch { return null }
@@ -31,6 +33,8 @@ export default function App() {
             </Protected>
           }
         />
+        <Route path="/reviews" element={<Protected><ReviewQueue /></Protected>} />
+        <Route path="/reviews/:id" element={<Protected><ReviewDetail /></Protected>} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>

@@ -1,15 +1,19 @@
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 
 export const ROLE_TABS = {
   Citizen: ['Report a problem', 'My complaints', 'My profile', 'Map'],
-  Operator: ['File for a citizen', 'Review queue', 'All complaints', 'Map'],
+  Operator: ['File for a citizen', 'All complaints', 'Map'],
   'Department Officer': ['Overview', 'Map', 'Complaints'],
-  Administrator: ['Overview', 'Users', 'Departments', 'Routing rules', 'Audit log', 'Map'],
+  Administrator: ['Overview', 'All complaints', 'Users', 'Departments', 'Routing rules', 'Audit log', 'Map'],
 }
 
-export default function AppShell({ user, tab, onTab, children }) {
+// Roles that get a sidebar link to the dedicated review pages
+const REVIEW_QUEUE_ROLES = ['Operator', 'Administrator']
+
+export default function AppShell({ user, tab, onTab, title, children }) {
   const navigate = useNavigate()
   const tabs = ROLE_TABS[user.role_name] || []
+  const showReviewLink = REVIEW_QUEUE_ROLES.includes(user.role_name)
 
   const logout = () => {
     localStorage.removeItem('vd_token')
@@ -45,6 +49,14 @@ export default function AppShell({ user, tab, onTab, children }) {
               {t}
             </button>
           ))}
+          {showReviewLink && (
+            <Link
+              to="/reviews"
+              className="px-4 py-2.5 rounded-lg text-sm font-semibold text-left text-white/80 hover:bg-white/10 whitespace-nowrap"
+            >
+              Review queue →
+            </Link>
+          )}
           <button
             onClick={logout}
             className="px-4 py-2.5 rounded-lg text-sm font-semibold text-left text-white/60 hover:bg-white/10 whitespace-nowrap"
@@ -55,7 +67,7 @@ export default function AppShell({ user, tab, onTab, children }) {
       </aside>
 
       <main className="p-5 lg:p-8 min-w-0">
-        <h2 className="text-2xl font-extrabold mb-5">{tabs[tab]}</h2>
+        <h2 className="text-2xl font-extrabold mb-5">{title || tabs[tab]}</h2>
         {children}
       </main>
     </div>

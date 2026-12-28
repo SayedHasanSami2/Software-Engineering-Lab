@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
-import { CATEGORY_COLORS, CATEGORY_LABELS, STATUS_LABELS, isResolved } from '../lib/constants'
+import { CATEGORY_COLORS, CATEGORY_LABELS, STATUS_LABELS, isResolved, isTerminal } from '../lib/constants'
 
 function FlyTo({ point }) {
   const map = useMap()
@@ -38,12 +38,14 @@ export default function ComplaintMap({ items = [], highlightCode = null }) {
   const shown = useMemo(
     () =>
       items.filter((i) => {
+        // Number(null) === 0 — exclude missing coords BEFORE converting
+        if (i.latitude == null || i.longitude == null || i.latitude === '' || i.longitude === '') return false
         const lat = Number(i.latitude)
         const lng = Number(i.longitude)
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false
         if (category && i.category !== category) return false
-        if (statusFilter === 'open' && isResolved(i.status)) return false
-        if (statusFilter === 'done' && !isResolved(i.status)) return false
+        if (statusFilter === 'open' && isTerminal(i.status)) return false
+        if (statusFilter === 'done' && !isTerminal(i.status)) return false
         return true
       }),
     [items, category, statusFilter]
@@ -51,7 +53,9 @@ export default function ComplaintMap({ items = [], highlightCode = null }) {
 
   const center = useMemo(() => {
     const h = items.find((i) => i.reference_code === highlightCode)
-    if (h) return [Number(h.latitude), Number(h.longitude)]
+    if (h && h.latitude != null && h.longitude != null) {
+      return [Number(h.latitude), Number(h.longitude)]
+    }
     return [23.8103, 90.4125] // Dhaka
   }, [items, highlightCode])
 
