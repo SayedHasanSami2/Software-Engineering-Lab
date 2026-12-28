@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Complaint reference numbers (VD-YYYY-NNNN) — sequence-backed, see migrations
+CREATE SEQUENCE IF NOT EXISTS complaint_ref_seq;
+
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_complaints_citizen   ON complaints(citizen_id);
 CREATE INDEX IF NOT EXISTS idx_complaints_department ON complaints(department_id);

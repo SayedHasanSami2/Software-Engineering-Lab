@@ -2,7 +2,6 @@
 const express = require("express");
 const cors = require("cors");
 
-const testRoutes = require("./routes/test.route");
 const authRoutes = require("./routes/auth.route");
 const complaintRoutes = require("./routes/complaint.route");
 const departmentRoutes = require("./routes/department.route");
@@ -22,7 +21,6 @@ app.use(express.json());
 app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
 
 // API routes
-app.use("/api/test", testRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/complaints", complaintRoutes);
 app.use("/api/departments", departmentRoutes);

@@ -1,6 +1,11 @@
 
 require("dotenv").config();
 
+if (!process.env.JWT_SECRET) {
+    console.error("JWT_SECRET environment variable is required — refusing to start");
+    process.exit(1);
+}
+
 const fs = require("fs");
 const path = require("path");
 const app = require("./app");

@@ -6,7 +6,7 @@ const { transcribe, analyzeComplaint, processComplaintAnalysis } = require("../c
 const router = express.Router();
 
 router.post("/transcribe", authenticate, upload.single("audio"), transcribe);
-router.post("/analyze", analyzeComplaint);
+router.post("/analyze", authenticate, analyzeComplaint);
 router.post("/process/:complaint_id", authenticate, authorize("Operator", "Administrator"), processComplaintAnalysis);
 
 module.exports = router;

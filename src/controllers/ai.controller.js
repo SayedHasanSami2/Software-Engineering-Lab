@@ -108,7 +108,7 @@ const analyzeComplaint = async (req, res) => {
 
         if (source.complaint_id) {
             const result = await db.query(
-                `SELECT complaint_id, category, description, transcript,
+                `SELECT complaint_id, citizen_id, category, description, transcript,
                         location_text, severity, department_id
                  FROM complaints WHERE complaint_id = $1`,
                 [source.complaint_id]
@@ -116,7 +116,16 @@ const analyzeComplaint = async (req, res) => {
             if (result.rows.length === 0) {
                 return res.status(404).json({ success: false, message: "Complaint not found" });
             }
-            source = result.rows[0];
+            // Same visibility rules as GET /complaints/:id — a complaint_id
+            // must not let any logged-in user read someone else's complaint.
+            const complaint = result.rows[0];
+            const isOwner = complaint.citizen_id === req.user.user_id;
+            const isDept = req.user.role_name === "Department Officer" && complaint.department_id === req.user.department_id;
+            const isStaff = ["Operator", "Administrator"].includes(req.user.role_name);
+            if (!isOwner && !isDept && !isStaff) {
+                return res.status(403).json({ success: false, message: "Forbidden" });
+            }
+            source = complaint;
         }
 
         // Department recommendation — real retrieval over the editable knowledge base.

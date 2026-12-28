@@ -12,12 +12,9 @@ const STATUSES = [
 
 const generateReference = async () => {
     const year = new Date().getFullYear();
-    const result = await db.query(
-        `SELECT COUNT(*)::int AS count FROM complaints WHERE reference_code LIKE $1`,
-        [`VD-${year}-%`]
-    );
-    const seq = String(result.rows[0].count + 1).padStart(4, "0");
-    return `VD-${year}-${seq}`;
+    // Sequence-backed — safe under concurrent submissions (COUNT(*)+1 could collide)
+    const seq = await db.query("SELECT nextval('complaint_ref_seq') AS n");
+    return `VD-${year}-${String(seq.rows[0].n).padStart(4, "0")}`;
 };
 
 // POST /api/complaints — citizen or operator submits a complaint

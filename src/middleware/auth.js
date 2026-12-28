@@ -2,7 +2,8 @@ const jwt = require("jsonwebtoken");
 const db = require("../config/db");
 const userStatusCache = require("../lib/userStatusCache");
 
-const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
+// No default — server.js refuses to boot without JWT_SECRET.
+const JWT_SECRET = process.env.JWT_SECRET;
 
 // Verifies the JWT, then confirms the account still exists and is active.
 // Without the DB check a disabled/deleted user's token would keep working
