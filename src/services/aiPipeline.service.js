@@ -15,12 +15,20 @@ const { routeComplaint } = require("../controllers/review.controller");
 const complaintText = (c) =>
     [c.description, c.transcript, c.location_text].filter(Boolean).join(" ");
 
+// Active department ids — soft-deleted departments are excluded from routing.
+const listActiveDepartmentIds = async () => {
+    const r = await db.query("SELECT department_id FROM departments WHERE is_active = TRUE");
+    return r.rows.map((row) => row.department_id);
+};
+
 // Default analyzer: department knowledge-base retrieval.
 // Returns the agreed AI contract shape (see docs/API.md).
-const knowledgeBaseAnalyzer = (complaint) => {
+const knowledgeBaseAnalyzer = async (complaint) => {
+    const allowedDepartmentIds = await listActiveDepartmentIds();
     const rec = recommendDepartment({
         text: complaintText(complaint),
         category: complaint.category || null,
+        allowedDepartmentIds,
     });
     const confidence = rec.confidence;
     const needsHumanReview = confidence < aiConfig.AUTO_ASSIGN_MIN_CONFIDENCE;
@@ -96,4 +104,4 @@ const analyzeAndRoute = async (complaintId, { analyzer = knowledgeBaseAnalyzer }
     return { analysis, persisted, routing, aiFailed };
 };
 
-module.exports = { analyzeAndRoute, knowledgeBaseAnalyzer, fallbackAnalysis };
+module.exports = { analyzeAndRoute, knowledgeBaseAnalyzer, fallbackAnalysis, listActiveDepartmentIds };

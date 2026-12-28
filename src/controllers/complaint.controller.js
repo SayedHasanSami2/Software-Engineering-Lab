@@ -341,10 +341,10 @@ const reviewComplaint = async (req, res) => {
 
         const newDepartmentId = department_id !== undefined ? department_id : complaint.department_id;
         if (department_id !== undefined) {
-            const dept = await client.query("SELECT department_id FROM departments WHERE department_id = $1", [department_id]);
+            const dept = await client.query("SELECT department_id FROM departments WHERE department_id = $1 AND is_active = TRUE", [department_id]);
             if (dept.rows.length === 0) {
                 await client.query("ROLLBACK");
-                return res.status(400).json({ success: false, message: "Invalid department_id" });
+                return res.status(400).json({ success: false, message: "Invalid or inactive department_id" });
             }
         }
         if (!newDepartmentId) {
@@ -441,10 +441,10 @@ const assignComplaint = async (req, res) => {
             }
         }
 
-        const dept = await client.query("SELECT department_id FROM departments WHERE department_id = $1", [department_id]);
+        const dept = await client.query("SELECT department_id FROM departments WHERE department_id = $1 AND is_active = TRUE", [department_id]);
         if (dept.rows.length === 0) {
             await client.query("ROLLBACK");
-            return res.status(400).json({ success: false, message: "Invalid department_id" });
+            return res.status(400).json({ success: false, message: "Invalid or inactive department_id" });
         }
 
         if (officer_id) {

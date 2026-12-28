@@ -2,7 +2,7 @@ const express = require("express");
 const { authenticate, authorize } = require("../middleware/auth");
 const {
     getStats, listUsers, createUser, toggleUser,
-    listDepartmentsAdmin, createDepartment, updateDepartment,
+    listDepartmentsAdmin, createDepartment, updateDepartment, deleteDepartment,
     listRules, createRule, updateRule, deleteRule,
     listAuditLogs,
 } = require("../controllers/admin.controller");
@@ -20,6 +20,7 @@ router.patch("/users/:id", toggleUser);
 router.get("/departments", listDepartmentsAdmin);
 router.post("/departments", createDepartment);
 router.patch("/departments/:id", updateDepartment);
+router.delete("/departments/:id", deleteDepartment);
 
 router.get("/routing-rules", listRules);
 router.post("/routing-rules", createRule);

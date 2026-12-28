@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS departments (
     name            VARCHAR(150) NOT NULL UNIQUE,
     description     TEXT,
     contact_info    VARCHAR(255),
+    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

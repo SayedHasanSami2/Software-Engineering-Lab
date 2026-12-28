@@ -163,6 +163,78 @@ const updateDepartment = async (req, res) => {
     }
 };
 
+// DELETE /api/admin/departments/:id — soft delete (is_active = FALSE).
+// Blocked while the department has open complaints or active officers;
+// the response says exactly why.
+const deleteDepartment = async (req, res) => {
+    const client = await db.pool.connect();
+    try {
+        await client.query("BEGIN");
+
+        const dept = await client.query(
+            "SELECT * FROM departments WHERE department_id = $1 FOR UPDATE",
+            [req.params.id]
+        );
+        const department = dept.rows[0];
+        if (!department) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({ success: false, message: "Department not found" });
+        }
+        if (!department.is_active) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({ success: false, message: "Department is already inactive" });
+        }
+
+        const [open, officers] = await Promise.all([
+            client.query(
+                `SELECT COUNT(*)::int AS c FROM complaints
+                 WHERE department_id = $1
+                   AND status NOT IN ('resolved','confirmed','rejected','duplicate')`,
+                [req.params.id]
+            ),
+            client.query(
+                `SELECT COUNT(*)::int AS c FROM users u
+                 JOIN roles r ON r.role_id = u.role_id
+                 WHERE u.department_id = $1
+                   AND r.role_name = 'Department Officer'
+                   AND u.is_active = TRUE`,
+                [req.params.id]
+            ),
+        ]);
+
+        const reasons = [];
+        if (open.rows[0].c > 0) reasons.push(`${open.rows[0].c} open complaint(s)`);
+        if (officers.rows[0].c > 0) reasons.push(`${officers.rows[0].c} active officer(s)`);
+        if (reasons.length > 0) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({
+                success: false,
+                message: `Cannot deactivate department: it still has ${reasons.join(" and ")}. Resolve or reassign them first.`,
+            });
+        }
+
+        const updated = await client.query(
+            "UPDATE departments SET is_active = FALSE WHERE department_id = $1 RETURNING *",
+            [req.params.id]
+        );
+
+        await client.query(
+            `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
+             VALUES ($1, 'DEPARTMENT_DEACTIVATE', 'department', $2, $3)`,
+            [req.user.user_id, req.params.id, JSON.stringify({ name: department.name })]
+        );
+
+        await client.query("COMMIT");
+        res.json({ success: true, message: "Department deactivated", data: updated.rows[0] });
+    } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        console.error("Delete department failed:", error);
+        res.status(500).json({ success: false, message: "Failed to delete department" });
+    } finally {
+        client.release();
+    }
+};
+
 // GET /api/admin/routing-rules
 const listRules = async (req, res) => {
     try {
@@ -256,7 +328,7 @@ const listAuditLogs = async (req, res) => {
 
 module.exports = {
     getStats, listUsers, createUser, toggleUser,
-    listDepartmentsAdmin, createDepartment, updateDepartment,
+    listDepartmentsAdmin, createDepartment, updateDepartment, deleteDepartment,
     listRules, createRule, updateRule, deleteRule,
     listAuditLogs,
 };

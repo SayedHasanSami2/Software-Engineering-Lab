@@ -38,15 +38,23 @@ const MIN_RAW_SCORE = 1.0;
 const toConfidence = (raw) => Math.min(0.99, raw / (raw + CONFIDENCE_MIDPOINT));
 
 // Recommend a department for a complaint text.
-// input: { text, category? } — text should include description + transcript.
+// input: { text, category?, allowedDepartmentIds? } — text should include
+// description + transcript. allowedDepartmentIds (Set/array of ids, or null)
+// restricts candidates — used to exclude soft-deleted departments.
 // Returns { departmentId, departmentName, confidence, reason, scores } or nulls when no match.
-const recommendDepartment = ({ text = "", category = null } = {}) => {
+const recommendDepartment = ({ text = "", category = null, allowedDepartmentIds = null } = {}) => {
     const textLower = text.toLowerCase();
     const tokens = tokenize(text);
+    const allowed = allowedDepartmentIds == null
+        ? null
+        : new Set(allowedDepartmentIds);
+    const candidates = allowed
+        ? DEPARTMENT_KNOWLEDGE_BASE.filter((d) => allowed.has(d.department_id))
+        : DEPARTMENT_KNOWLEDGE_BASE;
 
     let best = null;
 
-    for (const dept of DEPARTMENT_KNOWLEDGE_BASE) {
+    for (const dept of candidates) {
         const hits = dept.keywords.filter((kw) => keywordHit(textLower, kw));
         const keywordScore = hits.length * W_KEYWORD;
 
@@ -86,7 +94,7 @@ const recommendDepartment = ({ text = "", category = null } = {}) => {
         departmentName: best.dept.name,
         confidence: Number(confidence.toFixed(4)),
         reason: signals.join("; ") || "weak match",
-        scores: DEPARTMENT_KNOWLEDGE_BASE.map((d) => ({
+        scores: candidates.map((d) => ({
             departmentId: d.department_id,
             name: d.name,
             confidence: Number(toConfidence(
