@@ -1,7 +1,7 @@
 const express = require("express");
 const { authenticate, authorize } = require("../middleware/auth");
 const {
-    getStats, listUsers, createUser, toggleUser,
+    getStats, listUsers, createUser, toggleUser, deleteUser,
     listDepartmentsAdmin, createDepartment, updateDepartment, deleteDepartment,
     listRules, createRule, updateRule, deleteRule,
     listAuditLogs,
@@ -16,6 +16,7 @@ router.get("/stats", getStats);
 router.get("/users", listUsers);
 router.post("/users", createUser);
 router.patch("/users/:id", toggleUser);
+router.delete("/users/:id", deleteUser);
 
 router.get("/departments", listDepartmentsAdmin);
 router.post("/departments", createDepartment);

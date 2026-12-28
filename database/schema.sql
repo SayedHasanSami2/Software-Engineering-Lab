@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS users (
     department_id   INTEGER REFERENCES departments(department_id),
     address         TEXT,
     is_active       BOOLEAN DEFAULT TRUE,
+    deleted_at      TIMESTAMP,
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

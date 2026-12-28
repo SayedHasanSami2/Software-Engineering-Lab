@@ -35,6 +35,7 @@ const listUsers = async (req, res) => {
              FROM users u
              JOIN roles r ON r.role_id = u.role_id
              LEFT JOIN departments d ON d.department_id = u.department_id
+             WHERE u.deleted_at IS NULL
              ORDER BY u.created_at DESC`
         );
         res.json({ success: true, data: result.rows });
@@ -56,6 +57,9 @@ const createUser = async (req, res) => {
         const role = await db.query("SELECT role_id FROM roles WHERE role_name = $1", [role_name]);
         if (role.rows.length === 0) {
             return res.status(400).json({ success: false, message: "Invalid role_name" });
+        }
+        if (role_name === "Department Officer" && !department_id) {
+            return res.status(400).json({ success: false, message: "department_id is required for Department Officer" });
         }
 
         const bcrypt = require("bcryptjs");
@@ -239,6 +243,68 @@ const deleteDepartment = async (req, res) => {
     }
 };
 
+// DELETE /api/admin/users/:id — soft delete. Sets deleted_at + is_active=FALSE
+// and clears phone/email so they can be registered again. Complaint history
+// keeps referencing the user. Blocked for self-delete and the last Administrator.
+const deleteUser = async (req, res) => {
+    const client = await db.pool.connect();
+    try {
+        if (Number(req.params.id) === req.user.user_id) {
+            return res.status(400).json({ success: false, message: "You cannot delete your own account" });
+        }
+
+        await client.query("BEGIN");
+
+        const existing = await client.query(
+            `SELECT u.user_id, u.full_name, r.role_name
+             FROM users u JOIN roles r ON r.role_id = u.role_id
+             WHERE u.user_id = $1 AND u.deleted_at IS NULL
+             FOR UPDATE OF u`,
+            [req.params.id]
+        );
+        const target = existing.rows[0];
+        if (!target) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+
+        if (target.role_name === "Administrator") {
+            const admins = await client.query(
+                `SELECT COUNT(*)::int AS c FROM users u
+                 JOIN roles r ON r.role_id = u.role_id
+                 WHERE r.role_name = 'Administrator' AND u.is_active = TRUE AND u.deleted_at IS NULL`
+            );
+            if (admins.rows[0].c <= 1) {
+                await client.query("ROLLBACK");
+                return res.status(409).json({ success: false, message: "Cannot delete the last active Administrator" });
+            }
+        }
+
+        await client.query(
+            `UPDATE users
+             SET is_active = FALSE, deleted_at = CURRENT_TIMESTAMP,
+                 phone = NULL, email = NULL
+             WHERE user_id = $1`,
+            [req.params.id]
+        );
+
+        await client.query(
+            `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
+             VALUES ($1, 'USER_DELETE', 'user', $2, $3)`,
+            [req.user.user_id, req.params.id, JSON.stringify({ full_name: target.full_name, role_name: target.role_name })]
+        );
+
+        await client.query("COMMIT");
+        res.json({ success: true, message: "User deleted" });
+    } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        console.error("Delete user failed:", error);
+        res.status(500).json({ success: false, message: "Failed to delete user" });
+    } finally {
+        client.release();
+    }
+};
+
 // GET /api/admin/routing-rules
 const listRules = async (req, res) => {
     try {
@@ -331,7 +397,7 @@ const listAuditLogs = async (req, res) => {
 };
 
 module.exports = {
-    getStats, listUsers, createUser, toggleUser,
+    getStats, listUsers, createUser, toggleUser, deleteUser,
     listDepartmentsAdmin, createDepartment, updateDepartment, deleteDepartment,
     listRules, createRule, updateRule, deleteRule,
     listAuditLogs,
