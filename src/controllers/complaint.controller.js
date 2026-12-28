@@ -414,25 +414,25 @@ const assignComplaint = async (req, res) => {
     }
 };
 
-// POST /api/complaints/:id/evidence — officer/admin/operator uploads resolution proof
+// POST /api/complaints/:id/evidence — ONLY the owning citizen uploads evidence.
+// Officers/operators/admins can view evidence via GET /:id but get 403 here.
 const uploadEvidence = async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({ success: false, message: "No file uploaded (field name: file)" });
         }
-        if (!["Administrator", "Department Officer", "Operator"].includes(req.user.role_name)) {
-            return res.status(403).json({ success: false, message: "Forbidden" });
-        }
 
         const complaint = await db.query(
-            "SELECT complaint_id, department_id FROM complaints WHERE complaint_id = $1",
+            "SELECT complaint_id, citizen_id FROM complaints WHERE complaint_id = $1",
             [req.params.id]
         );
         if (complaint.rows.length === 0) {
             return res.status(404).json({ success: false, message: "Complaint not found" });
         }
-        if (req.user.role_name === "Department Officer" && complaint.rows[0].department_id !== req.user.department_id) {
-            return res.status(403).json({ success: false, message: "Not your department's complaint" });
+        const isOwnerCitizen =
+            req.user.role_name === "Citizen" && complaint.rows[0].citizen_id === req.user.user_id;
+        if (!isOwnerCitizen) {
+            return res.status(403).json({ success: false, message: "Only the citizen who filed this complaint can upload evidence" });
         }
 
         const result = await db.query(
