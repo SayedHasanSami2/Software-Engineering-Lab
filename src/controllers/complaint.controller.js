@@ -2,6 +2,7 @@ const db = require("../config/db");
 const { normalizeStatus, canTransition } = require("../lib/workflow");
 const { suggestDuplicates } = require("../services/duplicate.service");
 const { analyzeAndRoute } = require("../services/aiPipeline.service");
+const { computeUrgency } = require("../services/urgency.service");
 
 const STATUSES = [
     "submitted", "ai_analysis", "under_review", "assigned",
@@ -112,17 +113,33 @@ const listComplaints = async (req, res) => {
         }
 
         const result = await db.query(
-            `SELECT c.*, d.name AS department_name, u.full_name AS citizen_name
+            `SELECT c.*, d.name AS department_name, u.full_name AS citizen_name,
+                    a.urgency_score AS ai_urgency_score
              FROM complaints c
              LEFT JOIN departments d ON d.department_id = c.department_id
              LEFT JOIN users u ON u.user_id = c.citizen_id
+             LEFT JOIN LATERAL (
+                 SELECT urgency_score FROM complaint_ai_analysis aa
+                 WHERE aa.complaint_id = c.complaint_id
+                 ORDER BY aa.created_at DESC LIMIT 1
+             ) a ON TRUE
              ${where}
              ORDER BY c.created_at DESC
              LIMIT 200`,
             params
         );
 
-        res.json({ success: true, data: result.rows });
+        // Effective urgency per row: AI score when present, else severity+keyword fallback
+        const rows = result.rows.map((r) => ({
+            ...r,
+            urgency_score: computeUrgency({
+                urgencyScore: r.ai_urgency_score,
+                severity: r.severity,
+                text: [r.description, r.transcript, r.location_text].filter(Boolean).join(" "),
+            }),
+        }));
+
+        res.json({ success: true, data: rows });
     } catch (error) {
         console.error("List complaints failed:", error);
         res.status(500).json({ success: false, message: "Failed to fetch complaints" });
