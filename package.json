@@ -9,6 +9,7 @@
     "seed": "node scripts/seed-users.js",
     "db:setup": "node scripts/db-setup.js",
     "create-admin": "node scripts/create-admin.js",
+    "complaint:assign": "node scripts/complaint-assign.js",
     "test": "node --test tests/*.test.js"
   },
   "repository": {
