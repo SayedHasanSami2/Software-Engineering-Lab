@@ -3,6 +3,7 @@ const db = require("../config/db");
 const aiConfig = require("../config/ai.config");
 const { recommendDepartment } = require("../lib/departmentRecommender");
 const { analyzeAndRoute, listActiveDepartmentIds } = require("../services/aiPipeline.service");
+const { getRoutingKnowledgeBase } = require("../services/routingKnowledge.service");
 const { computeUrgency } = require("../services/urgency.service");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -123,11 +124,15 @@ const analyzeComplaint = async (req, res) => {
         // urgencyScore is computed by the urgency service (severity + keyword signals).
         const text = [source.description, source.transcript, source.location_text]
             .filter(Boolean).join(" ");
-        const allowedDepartmentIds = await listActiveDepartmentIds();
+        const [knowledgeBase, allowedDepartmentIds] = await Promise.all([
+            getRoutingKnowledgeBase(),
+            listActiveDepartmentIds(),
+        ]);
         const recommendation = recommendDepartment({
             text,
             category: source.category || null,
             allowedDepartmentIds,
+            knowledgeBase,
         });
 
         const confidence = recommendation.confidence;

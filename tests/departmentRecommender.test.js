@@ -37,6 +37,24 @@ test('scores array covers all departments sorted desc', () => {
   }
 });
 
+test('knowledgeBase override routes to DB-provided departments only', () => {
+  // Simulates getRoutingKnowledgeBase() output: a custom admin-added dept
+  // plus a subset of built-ins — ids outside the list must never appear.
+  const knowledgeBase = [
+    { department_id: 99, name: 'Custom Dept', keywords: ['customkw'], categories: [], examples: [] },
+    { department_id: 2, name: 'Water Supply', keywords: ['পানি'], categories: ['water'], examples: [] },
+  ];
+  const hit = recommendDepartment({ text: 'customkw problem', category: 'other', knowledgeBase });
+  assert.strictEqual(hit.departmentId, 99);
+
+  const onlyActive = recommendDepartment({
+    text: 'রাস্তার গর্ত', category: 'roads',
+    knowledgeBase, allowedDepartmentIds: [99],
+  });
+  // roads (id 1) is filtered out — no candidate matches, so no department
+  assert.strictEqual(onlyActive.departmentId, null);
+});
+
 test('toConfidence maps raw score monotonically', () => {
   assert.ok(toConfidence(10) > toConfidence(3));
   assert.ok(toConfidence(3) > toConfidence(0.5));

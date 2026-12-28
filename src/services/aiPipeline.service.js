@@ -10,6 +10,7 @@ const db = require("../config/db");
 const aiConfig = require("../config/ai.config");
 const { recommendDepartment } = require("../lib/departmentRecommender");
 const { computeUrgency } = require("./urgency.service");
+const { getRoutingKnowledgeBase } = require("./routingKnowledge.service");
 const { routeComplaint } = require("../controllers/review.controller");
 
 const complaintText = (c) =>
@@ -24,11 +25,15 @@ const listActiveDepartmentIds = async () => {
 // Default analyzer: department knowledge-base retrieval.
 // Returns the agreed AI contract shape (see docs/API.md).
 const knowledgeBaseAnalyzer = async (complaint) => {
-    const allowedDepartmentIds = await listActiveDepartmentIds();
+    const [knowledgeBase, allowedDepartmentIds] = await Promise.all([
+        getRoutingKnowledgeBase(),
+        listActiveDepartmentIds(),
+    ]);
     const rec = recommendDepartment({
         text: complaintText(complaint),
         category: complaint.category || null,
         allowedDepartmentIds,
+        knowledgeBase,
     });
     const confidence = rec.confidence;
     const needsHumanReview = confidence < aiConfig.AUTO_ASSIGN_MIN_CONFIDENCE;

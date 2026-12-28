@@ -38,19 +38,22 @@ const MIN_RAW_SCORE = 1.0;
 const toConfidence = (raw) => Math.min(0.99, raw / (raw + CONFIDENCE_MIDPOINT));
 
 // Recommend a department for a complaint text.
-// input: { text, category?, allowedDepartmentIds? } — text should include
-// description + transcript. allowedDepartmentIds (Set/array of ids, or null)
-// restricts candidates — used to exclude soft-deleted departments.
+// input: { text, category?, allowedDepartmentIds?, knowledgeBase? } —
+// text should include description + transcript. knowledgeBase defaults to
+// the static file; callers should pass getRoutingKnowledgeBase() output so
+// admin-managed departments/rules take effect. allowedDepartmentIds
+// (Set/array of ids, or null) restricts candidates — used to exclude
+// soft-deleted departments.
 // Returns { departmentId, departmentName, confidence, reason, scores } or nulls when no match.
-const recommendDepartment = ({ text = "", category = null, allowedDepartmentIds = null } = {}) => {
+const recommendDepartment = ({ text = "", category = null, allowedDepartmentIds = null, knowledgeBase = DEPARTMENT_KNOWLEDGE_BASE } = {}) => {
     const textLower = text.toLowerCase();
     const tokens = tokenize(text);
     const allowed = allowedDepartmentIds == null
         ? null
         : new Set(allowedDepartmentIds);
     const candidates = allowed
-        ? DEPARTMENT_KNOWLEDGE_BASE.filter((d) => allowed.has(d.department_id))
-        : DEPARTMENT_KNOWLEDGE_BASE;
+        ? knowledgeBase.filter((d) => allowed.has(d.department_id))
+        : knowledgeBase;
 
     let best = null;
 
