@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
 const db = require("../config/db");
+const userStatusCache = require("../lib/userStatusCache");
 
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
 
@@ -21,18 +22,25 @@ const authenticate = async (req, res, next) => {
         return res.status(401).json({ success: false, message: "Invalid or expired token" });
     }
 
-    try {
-        const result = await db.query(
-            "SELECT is_active, deleted_at FROM users WHERE user_id = $1",
-            [payload.user_id]
-        );
-        const user = result.rows[0];
-        if (!user || !user.is_active || user.deleted_at) {
-            return res.status(401).json({ success: false, message: "Account is disabled or no longer exists" });
+    // Cached per user for up to 60s; admin disable/delete invalidates eagerly.
+    let active = userStatusCache.get(payload.user_id);
+    if (active === undefined) {
+        try {
+            const result = await db.query(
+                "SELECT is_active, deleted_at FROM users WHERE user_id = $1",
+                [payload.user_id]
+            );
+            const user = result.rows[0];
+            active = Boolean(user && user.is_active && !user.deleted_at);
+            userStatusCache.set(payload.user_id, active);
+        } catch (error) {
+            console.error("Auth check failed:", error);
+            return res.status(500).json({ success: false, message: "Authentication check failed" });
         }
-    } catch (error) {
-        console.error("Auth check failed:", error);
-        return res.status(500).json({ success: false, message: "Authentication check failed" });
+    }
+
+    if (!active) {
+        return res.status(401).json({ success: false, message: "Account is disabled or no longer exists" });
     }
 
     req.user = payload;

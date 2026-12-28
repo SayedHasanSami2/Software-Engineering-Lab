@@ -1,4 +1,5 @@
 const db = require("../config/db");
+const userStatusCache = require("../lib/userStatusCache");
 
 // GET /api/admin/stats — counts for admin overview cards
 const getStats = async (req, res) => {
@@ -102,6 +103,7 @@ const toggleUser = async (req, res) => {
         if (result.rows.length === 0) {
             return res.status(404).json({ success: false, message: "User not found" });
         }
+        userStatusCache.invalidate(req.params.id);
         res.json({ success: true, data: result.rows[0] });
     } catch (error) {
         console.error("Toggle user failed:", error);
@@ -295,6 +297,7 @@ const deleteUser = async (req, res) => {
         );
 
         await client.query("COMMIT");
+        userStatusCache.invalidate(req.params.id);
         res.json({ success: true, message: "User deleted" });
     } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
