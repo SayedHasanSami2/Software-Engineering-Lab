@@ -1,6 +1,10 @@
 -- ============================================================
 -- VoiceDesk BD - Database Schema
 -- PostgreSQL
+--
+-- Base schema only. Later changes live in database/migrations/
+-- (NNN_name.up.sql / .down.sql). Apply everything with:
+--   npm run db:setup
 -- ============================================================
 
 -- Roles: Citizen, Operator, Department Officer, Administrator

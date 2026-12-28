@@ -1,4 +1,4 @@
-// ============================================================
+-- ============================================================
 -- Migration 002: workflow statuses REJECTED and DUPLICATE
 -- Reversible — see 002_workflow_statuses.down.sql
 -- Adds two terminal statuses used by the review workflow:
