@@ -50,6 +50,11 @@ const transcribe = async (req, res) => {
         if (!response.ok) {
             const errText = await response.text();
             console.error("Gemini API error:", response.status, errText.slice(0, 500));
+            // Auth/config problems (bad key, billing, model) are permanent —
+            // report 503 so clients stop retrying; transient errors stay 502.
+            if ([400, 401, 403, 404].includes(response.status)) {
+                return res.status(503).json({ success: false, message: "Voice service is not configured correctly" });
+            }
             return res.status(502).json({ success: false, message: "Voice service error, please try again" });
         }
 
